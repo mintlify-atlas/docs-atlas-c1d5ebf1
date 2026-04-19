@@ -1,0 +1,235 @@
+---
+title: 'OLED display drivers: SSD1306, SSD1351, RM67162 reference'
+description: 'Reference for OLED display drivers in Arduino GFX: SSD1306, SH1106, SSD1331, SSD1351, SEPS525, and RM67162 AMOLED, with I2C and SPI bus notes.'
+---
+
+Arduino GFX supports both monochrome and color OLED panels. Monochrome drivers (SSD1306, SH1106) extend `Arduino_G` and render pixels as on/off bits, while color OLED drivers (SSD1331, SSD1351, SEPS525) extend `Arduino_TFT` and use 16-bit RGB565 color. The high-resolution AMOLED driver (RM67162) targets QSPI-connected panels.
+
+All OLED constructors accept an `Arduino_DataBus *bus` pointer. For I2C panels (most monochrome OLEDs), use `Arduino_Wire` as the bus class.
+
+<Note>
+  Monochrome OLEDs (SSD1306, SH1106) use an `Arduino_Wire` bus for I2C. For SPI-connected monochrome OLEDs, use `Arduino_HWSPI` or `Arduino_SWSPI` with a 4-wire connection.
+</Note>
+
+---
+
+## Arduino_SSD1306
+
+Monochrome OLED driver for SSD1306-based panels. Common sizes are 128×64 and 128×32. Pixels are stored as a 1-bit framebuffer and flushed as pages (8 rows per page).
+
+```cpp
+// I2C — typical for most breakout boards
+Arduino_Wire i2c_bus(/* addr= */ 0x3C);
+Arduino_SSD1306 oled(&i2c_bus, /* rst= */ GFX_NOT_DEFINED, /* w= */ 128, /* h= */ 64);
+
+// SPI — for faster updates
+Arduino_HWSPI spi_bus(/* dc= */ 4, /* cs= */ 5);
+Arduino_SSD1306 oled(&spi_bus, /* rst= */ GFX_NOT_DEFINED, /* w= */ 128, /* h= */ 64);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_SSD1306(Arduino_DataBus *bus, int8_t rst = GFX_NOT_DEFINED,
+                int16_t w = 128, int16_t h = 64);
+```
+
+<ParamField path="bus" type="Arduino_DataBus *" required>
+  Bus instance. Use `Arduino_Wire` for I2C or any SPI bus class for 4-wire SPI.
+</ParamField>
+
+<ParamField path="rst" type="int8_t" default="GFX_NOT_DEFINED">
+  Hardware reset pin. Many breakout boards tie RST HIGH, in which case this can be left undefined.
+</ParamField>
+
+<ParamField path="w" type="int16_t" default="128">
+  Panel width in pixels.
+</ParamField>
+
+<ParamField path="h" type="int16_t" default="64">
+  Panel height in pixels. Use `32` for 128×32 panels.
+</ParamField>
+
+**Key methods beyond the standard GFX API:**
+
+| Method | Description |
+|---|---|
+| `invertDisplay(bool)` | Invert all pixel colors. |
+| `displayOn()` | Wake the panel from sleep. |
+| `displayOff()` | Put the panel into sleep mode. |
+| `setBrightness(uint8_t)` | Set contrast / brightness level (0–255). |
+
+---
+
+## Arduino_SH1106
+
+Monochrome OLED driver for SH1106-based panels. The SH1106 is functionally similar to the SSD1306 but has a 132×64 internal GRAM with a 2-pixel horizontal offset; the driver handles this automatically.
+
+```cpp
+Arduino_Wire i2c_bus(/* addr= */ 0x3C);
+Arduino_SH1106 oled(&i2c_bus, /* rst= */ GFX_NOT_DEFINED, /* w= */ 128, /* h= */ 64);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_SH1106(Arduino_DataBus *bus, int8_t rst = GFX_NOT_DEFINED,
+               int16_t w = 128, int16_t h = 64);
+```
+
+Parameters are identical to `Arduino_SSD1306`. The same I2C or SPI bus classes apply.
+
+<Tip>
+  If your 128×64 OLED has slight horizontal alignment issues, it is likely an SH1106 rather than an SSD1306. Switch to this driver to correct the offset.
+</Tip>
+
+---
+
+## Arduino_SSD1331
+
+Color OLED driver for SSD1331-based 96×64 panels. Uses SPI only (no I2C support in the controller hardware). Extends `Arduino_TFT` with 16-bit RGB565 color.
+
+```cpp
+Arduino_HWSPI bus(/* dc= */ 9, /* cs= */ 10);
+Arduino_SSD1331 oled(&bus, /* rst= */ GFX_NOT_DEFINED);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_SSD1331(
+    Arduino_DataBus *bus, int8_t rst = GFX_NOT_DEFINED, uint8_t r = 0,
+    int16_t w = 96, int16_t h = 64,
+    uint8_t col_offset1 = 0, uint8_t row_offset1 = 0,
+    uint8_t col_offset2 = 0, uint8_t row_offset2 = 0);
+```
+
+<ParamField path="r" type="uint8_t" default="0">
+  Rotation 0–3. Note that the SSD1331 does not have hardware rotation; rotation is implemented in software.
+</ParamField>
+
+<ParamField path="w" type="int16_t" default="96">
+  Panel width in pixels. The SSD1331 has a fixed 96×64 GRAM.
+</ParamField>
+
+<ParamField path="h" type="int16_t" default="64">
+  Panel height in pixels. The SSD1331 has a fixed 96×64 GRAM.
+</ParamField>
+
+---
+
+## Arduino_SSD1351
+
+Color OLED driver for SSD1351-based panels. Common sizes are 128×128 and 128×96. SPI interface only. Extends `Arduino_TFT` with 16-bit RGB565 color.
+
+```cpp
+Arduino_HWSPI bus(/* dc= */ 9, /* cs= */ 10);
+Arduino_SSD1351 oled(&bus, /* rst= */ GFX_NOT_DEFINED);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_SSD1351(
+    Arduino_DataBus *bus, int8_t rst = GFX_NOT_DEFINED, uint8_t r = 0,
+    int16_t w = 128, int16_t h = 128,
+    uint8_t col_offset1 = 0, uint8_t row_offset1 = 0,
+    uint8_t col_offset2 = 0, uint8_t row_offset2 = 0);
+```
+
+For 128×96 panels, pass `h = 96` and `row_offset1 = 16` (adjust based on your panel's datasheet).
+
+---
+
+## Arduino_SEPS525
+
+Color OLED driver for SEPS525-based 160×128 panels. Extends `Arduino_TFT`. This controller uses a proprietary command set with separate X/Y address registers rather than the CASET/RASET/RAMWR pattern used by most TFT controllers.
+
+```cpp
+Arduino_HWSPI bus(/* dc= */ 9, /* cs= */ 10);
+Arduino_SEPS525 oled(&bus, /* rst= */ GFX_NOT_DEFINED);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_SEPS525(
+    Arduino_DataBus *bus, int8_t rst = GFX_NOT_DEFINED, uint8_t r = 0,
+    int16_t w = 160, int16_t h = 128,
+    uint8_t col_offset1 = 0, uint8_t row_offset1 = 0,
+    uint8_t col_offset2 = 0, uint8_t row_offset2 = 0);
+```
+
+---
+
+## Arduino_RM67162
+
+AMOLED display driver for RM67162-based panels (240×536). Requires a Quad SPI (`Arduino_ESP32QSPI`) bus for full performance. Extends `Arduino_TFT`.
+
+```cpp
+Arduino_ESP32QSPI bus(
+  /* cs=    */ 6,
+  /* sck=   */ 47,
+  /* d0=    */ 18,
+  /* d1=    */ 7,
+  /* d2=    */ 48,
+  /* d3=    */ 17
+);
+Arduino_RM67162 display(&bus, /* rst= */ 17);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_RM67162(Arduino_DataBus *bus, int8_t rst = GFX_NOT_DEFINED,
+                uint8_t r = 0, bool ips = false);
+```
+
+<ParamField path="bus" type="Arduino_DataBus *" required>
+  Must be an `Arduino_ESP32QSPI` instance for full throughput. Standard SPI works for testing but is too slow for animation.
+</ParamField>
+
+<ParamField path="ips" type="bool" default="false">
+  Set `true` for IPS-mode AMOLED panels.
+</ParamField>
+
+<Note>
+  `Arduino_RM67162` is only available on ESP32 family chips that support the QSPI peripheral. It is not compatible with `Arduino_Wire` or standard SPI.
+</Note>
+
+---
+
+## I2C bus for monochrome OLEDs
+
+For I2C-connected SSD1306 and SH1106 panels, use `Arduino_Wire` as the bus:
+
+```cpp
+#include <Arduino_GFX_Library.h>
+
+// Default I2C address for most SSD1306 modules is 0x3C
+// Some use 0x3D — check the solder bridge on your module
+Arduino_Wire i2c_bus;  // uses Wire, default address
+Arduino_SSD1306 oled(&i2c_bus);
+
+void setup() {
+  Wire.begin();  // initialize I2C before calling begin()
+  oled.begin();
+}
+```
+
+<Tip>
+  Call `Wire.begin()` before `oled.begin()`. On ESP32, you can specify custom SDA/SCL pins: `Wire.begin(SDA_PIN, SCL_PIN)`.
+</Tip>
+
+---
+
+## Summary table
+
+| Class | Colors | Resolution | Interface | Parent |
+|---|---|---|---|---|
+| `Arduino_SSD1306` | 1-bit | 128×64 (default) | I2C or SPI | `Arduino_G` |
+| `Arduino_SH1106` | 1-bit | 128×64 (default) | I2C or SPI | `Arduino_G` |
+| `Arduino_SSD1331` | RGB565 | 96×64 | SPI only | `Arduino_TFT` |
+| `Arduino_SSD1351` | RGB565 | 128×128 or 128×96 | SPI only | `Arduino_TFT` |
+| `Arduino_SEPS525` | RGB565 | 160×128 | SPI | `Arduino_TFT` |
+| `Arduino_RM67162` | RGB565 | 240×536 | QSPI (ESP32) | `Arduino_TFT` |

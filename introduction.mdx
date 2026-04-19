@@ -1,0 +1,99 @@
+---
+title: "What is Arduino GFX?"
+description: "Arduino GFX is an Arduino graphics library for 40+ color displays, supporting SPI, parallel, and RGB panel interfaces across ESP32, AVR, Pico, STM32, and more."
+---
+
+Arduino GFX is a comprehensive graphics library for Arduino that makes it easy to drive color displays across a wide range of microcontroller platforms. Originally rewritten from Adafruit_GFX, it has grown to support over 40 display controllers and virtually every data bus interface you'll encounter in embedded hardware projects.
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get your display showing graphics in minutes with a step-by-step guide
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Install the library via Arduino IDE Library Manager or manually
+  </Card>
+  <Card title="Data Bus Setup" icon="cable-car" href="/configuration/data-bus">
+    Configure SPI, parallel, or RGB panel data bus for your hardware
+  </Card>
+  <Card title="Display Setup" icon="display" href="/configuration/display-setup">
+    Select and configure the right display driver for your screen
+  </Card>
+  <Card title="Drawing API" icon="pen-ruler" href="/guides/drawing-primitives">
+    Draw pixels, lines, shapes, and filled regions on your display
+  </Card>
+  <Card title="API Reference" icon="book" href="/api/arduino-gfx">
+    Complete reference for all classes and methods
+  </Card>
+</CardGroup>
+
+## What is Arduino GFX?
+
+Arduino GFX decouples display drivers from data bus drivers, making it straightforward to mix and match display hardware with different microcontrollers and interface types. Whether you're driving a tiny SPI-connected round display or a large RGB panel display at full resolution, the same drawing API works across all of them.
+
+### Key features
+
+- **40+ display drivers** — ILI9341, ST7789, GC9A01, SSD1351, HX8357, NT35510, and many more
+- **Multiple interfaces** — hardware SPI, software SPI, 8-bit parallel, 16-bit parallel, RGB panel, QSPI
+- **Broad platform support** — ESP32, ESP8266, Arduino AVR/UNO/Mega, Raspberry Pi Pico, STM32, Teensy, and more
+- **Canvas/framebuffer** — off-screen rendering with 16-bit, indexed, 3-bit, and mono canvas types
+- **U8g2 font support** — hundreds of fonts including Unicode/UTF-8 for CJK and international characters
+- **LVGL integration** — use as the display backend for LVGL touch UI framework
+- **RGB565 color** — full CSS named color constants like `RGB565_RED`, `RGB565_BLUE`, etc.
+
+## How it works
+
+Every Arduino GFX sketch follows the same three-part pattern:
+
+<Steps>
+  <Step title="Choose a data bus">
+    Create an `Arduino_DataBus` object for your hardware interface — SPI, parallel, or RGB panel.
+  </Step>
+  <Step title="Choose a display driver">
+    Create an `Arduino_GFX` object using your display's specific driver class, passing the data bus object.
+  </Step>
+  <Step title="Draw">
+    Call `gfx->begin()` then use the drawing API to render graphics, text, and images.
+  </Step>
+</Steps>
+
+```cpp Arduino_GFX_Library.h
+#include <Arduino_GFX_Library.h>
+
+// Step 1: Data bus (hardware SPI on ESP32)
+Arduino_DataBus *bus = new Arduino_HWSPI(16 /* DC */, 5 /* CS */);
+
+// Step 2: Display driver (ILI9341)
+Arduino_GFX *gfx = new Arduino_ILI9341(bus, 17 /* RST */);
+
+void setup() {
+  // Step 3: Initialize and draw
+  gfx->begin();
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->setCursor(10, 10);
+  gfx->setTextColor(RGB565_WHITE);
+  gfx->println("Hello World!");
+}
+```
+
+## Supported platforms
+
+<CardGroup cols={3}>
+  <Card title="ESP32 Series" icon="microchip">
+    ESP32, ESP32-S2, ESP32-S3, ESP32-C3, ESP32-C6 with hardware SPI, parallel, RGB, and QSPI
+  </Card>
+  <Card title="Arduino AVR" icon="microchip">
+    UNO, Mega 2560, Nano, Pro Micro with SPI and 8-bit parallel interfaces
+  </Card>
+  <Card title="Raspberry Pi Pico" icon="microchip">
+    RP2040/RP2350 with SPI and 8/16-bit parallel interfaces
+  </Card>
+  <Card title="ESP8266" icon="microchip">
+    ESP8266 series with hardware SPI support
+  </Card>
+  <Card title="STM32" icon="microchip">
+    STM32 boards (BlackPill) with 8-bit parallel interface
+  </Card>
+  <Card title="More" icon="microchip">
+    Teensy, Sony Spresense, Seeed XIAO, Ameba RTL8720, and others
+  </Card>
+</CardGroup>

@@ -1,0 +1,109 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Arduino GFX",
+  "projectDescription": "An Arduino graphics library supporting a wide range of color displays and data bus interfaces including SPI, parallel, and RGB panel.",
+  "theme": "palm",
+  "primaryColor": "#94cb04",
+  "lightColor": "#545454",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/data-bus",
+              "configuration/display-setup",
+              "configuration/dev-devices"
+            ]
+          },
+          {
+            "group": "Drawing & Text",
+            "pages": [
+              "guides/drawing-primitives",
+              "guides/text-fonts",
+              "guides/bitmaps-images"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "advanced/canvas",
+              "advanced/lvgl",
+              "advanced/performance"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Core Classes",
+            "pages": [
+              "api/arduino-gfx",
+              "api/arduino-databus",
+              "api/arduino-canvas"
+            ]
+          },
+          {
+            "group": "Data Bus Classes",
+            "pages": [
+              "api/databus/spi",
+              "api/databus/parallel",
+              "api/databus/rgb-panel"
+            ]
+          },
+          {
+            "group": "Display Classes",
+            "pages": [
+              "api/display/tft-displays",
+              "api/display/oled-displays",
+              "api/display/rgb-displays"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Supports 40+ display drivers (ILI9341, ST7789, GC9A01, SSD1351, and more)",
+    "Multiple data bus interfaces: SPI (hardware/software), 8/16-bit parallel, RGB panel",
+    "Cross-platform: ESP32, ESP8266, Arduino AVR, Raspberry Pi Pico, STM32, Teensy",
+    "Canvas/framebuffer support for off-screen rendering",
+    "U8g2 font support with Unicode/UTF-8 rendering",
+    "LVGL integration for building touch UIs",
+    "RGB565 color space with CSS named color constants",
+    "Rich drawing API: primitives, bitmaps, text, arcs, ellipses"
+  ],
+  "publicApiSurface": [
+    "Arduino_GFX (base graphics class)",
+    "Arduino_DataBus (base data bus class)",
+    "Arduino_Canvas / Arduino_Canvas_3bit / Arduino_Canvas_Indexed / Arduino_Canvas_Mono",
+    "Arduino_HWSPI / Arduino_ESP32SPI / Arduino_SWSPI",
+    "Arduino_ESP32RGBPanel / Arduino_RGB_Display",
+    "Arduino_ESP32PAR8 / Arduino_ESP32PAR16",
+    "Arduino_ILI9341 / Arduino_ST7789 / Arduino_GC9A01 / Arduino_SSD1351",
+    "gfx->begin() / gfx->fillScreen() / gfx->drawPixel()",
+    "gfx->drawLine() / gfx->drawRect() / gfx->fillRect()",
+    "gfx->drawCircle() / gfx->fillCircle() / gfx->drawArc() / gfx->fillArc()",
+    "gfx->drawTriangle() / gfx->fillTriangle()",
+    "gfx->drawEllipse() / gfx->fillEllipse()",
+    "gfx->setCursor() / gfx->setTextColor() / gfx->setTextSize() / gfx->println()",
+    "gfx->setFont() / gfx->setUTF8Print()",
+    "gfx->draw16bitRGBBitmap() / gfx->draw24bitRGBBitmap()",
+    "gfx->setRotation() / gfx->invertDisplay() / gfx->displayOn() / gfx->displayOff()",
+    "RGB565() macro / RGB565_* color constants",
+    "create_default_Arduino_GFX() / create_default_Arduino_DataBus()"
+  ]
+}

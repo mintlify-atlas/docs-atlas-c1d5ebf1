@@ -1,0 +1,195 @@
+---
+title: "Using LVGL with Arduino GFX for embedded GUI development"
+description: "Integrate LVGL, the open-source embedded GUI framework, with Arduino GFX by wiring up a display flush callback that calls draw16bitRGBBitmap or gfx->flush()."
+---
+
+Arduino GFX works as the rendering backend for [LVGL](https://lvgl.io) (Light and Versatile Graphics Library), an open-source embedded GUI framework that provides widgets, animations, and touch input handling. LVGL renders its GUI into a draw buffer and then calls your flush callback to push that buffer to the display — Arduino GFX handles that final step.
+
+The library ships with examples for both LVGL v8 and v9. The two versions have different APIs, so check which version you have installed before copying code.
+
+<Note>
+  LVGL v8 and v9 have incompatible APIs. The driver registration calls, type names, and display setup functions all differ. The examples in `examples/LVGL/LVGL_Arduino_v8/` and `examples/LVGL/LVGL_Arduino_v9/` show the correct approach for each version. Do not mix v8 and v9 code.
+</Note>
+
+## Available examples
+
+The library includes three LVGL examples under `examples/LVGL/`:
+
+| Example               | Description |
+| --------------------- | ----------- |
+| `LVGL_Arduino_v8`     | Hello World label using the LVGL v8 driver API |
+| `LVGL_Arduino_v9`     | Hello World label using the LVGL v9 driver API |
+| `LvglBenchmark`       | Runs the LVGL rendering benchmark suite |
+
+Each example includes a `touch.h` file where you configure your touchscreen driver.
+
+## Integration steps
+
+<Steps>
+  <Step title="Install dependencies">
+    Install both libraries from the Arduino Library Manager:
+
+    - **Arduino_GFX** — search for `Arduino_GFX`
+    - **lvgl** — search for `lvgl`, install v8.x or v9.x depending on your target
+
+    After installing LVGL, copy the `lv_conf_template.h` from the LVGL package into your libraries folder as `lv_conf.h` and configure it for your display resolution and color depth.
+  </Step>
+
+  <Step title="Set up Arduino GFX">
+    Configure your data bus and display driver as you would for any Arduino GFX sketch:
+
+    ```cpp
+    #include <Arduino_GFX_Library.h>
+
+    Arduino_DataBus *bus = create_default_Arduino_DataBus();
+    Arduino_GFX *gfx = new Arduino_ILI9341(bus, DF_GFX_RST, 0 /* rotation */, false /* IPS */);
+    ```
+
+    Call `gfx->begin()` and optionally clear the screen before initializing LVGL.
+
+    ```cpp
+    gfx->begin();
+    gfx->fillScreen(RGB565_BLACK);
+    ```
+  </Step>
+
+  <Step title="Implement the display flush callback">
+    LVGL calls your flush function whenever a region of the GUI needs to be copied to the display. Use `draw16bitRGBBitmap()` to transfer the rendered area:
+
+    <Tabs>
+      <Tab title="LVGL v9">
+        ```cpp
+        void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
+        {
+          uint32_t w = lv_area_get_width(area);
+          uint32_t h = lv_area_get_height(area);
+
+          gfx->draw16bitRGBBitmap(area->x1, area->y1, (uint16_t *)px_map, w, h);
+
+          lv_disp_flush_ready(disp); // tell LVGL the transfer is done
+        }
+        ```
+      </Tab>
+      <Tab title="LVGL v8">
+        ```cpp
+        void my_disp_flush(lv_disp_drv_t *disp_drv, const lv_area_t *area, lv_color_t *color_p)
+        {
+          uint32_t w = (area->x2 - area->x1 + 1);
+          uint32_t h = (area->y2 - area->y1 + 1);
+
+        #if (LV_COLOR_16_SWAP != 0)
+          gfx->draw16bitBeRGBBitmap(area->x1, area->y1, (uint16_t *)&color_p->full, w, h);
+        #else
+          gfx->draw16bitRGBBitmap(area->x1, area->y1, (uint16_t *)&color_p->full, w, h);
+        #endif
+
+          lv_disp_flush_ready(disp_drv);
+        }
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step title="Initialize LVGL and register the display">
+    Call `lv_init()`, allocate a draw buffer, then register your display driver.
+
+    <Tabs>
+      <Tab title="LVGL v9">
+        ```cpp
+        lv_init();
+        lv_tick_set_cb(millis); // provide a millisecond tick source
+
+        uint32_t bufSize = gfx->width() * 40; // partial buffer: 40 rows
+        lv_color_t *disp_draw_buf = (lv_color_t *)malloc(bufSize * 2);
+
+        lv_display_t *disp = lv_display_create(gfx->width(), gfx->height());
+        lv_display_set_flush_cb(disp, my_disp_flush);
+        lv_display_set_buffers(disp, disp_draw_buf, NULL,
+                               bufSize * 2, LV_DISPLAY_RENDER_MODE_PARTIAL);
+        ```
+      </Tab>
+      <Tab title="LVGL v8">
+        ```cpp
+        lv_init();
+
+        uint32_t bufSize = gfx->width() * 40;
+        lv_color_t *disp_draw_buf = (lv_color_t *)malloc(bufSize * 2);
+
+        static lv_disp_draw_buf_t draw_buf;
+        lv_disp_draw_buf_init(&draw_buf, disp_draw_buf, NULL, bufSize);
+
+        static lv_disp_drv_t disp_drv;
+        lv_disp_drv_init(&disp_drv);
+        disp_drv.hor_res = gfx->width();
+        disp_drv.ver_res = gfx->height();
+        disp_drv.flush_cb = my_disp_flush;
+        disp_drv.draw_buf = &draw_buf;
+        lv_disp_drv_register(&disp_drv);
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step title="Create your UI and run the event loop">
+    After setup, create widgets and call the LVGL task handler in `loop()`:
+
+    <Tabs>
+      <Tab title="LVGL v9">
+        ```cpp
+        // in setup()
+        lv_obj_t *label = lv_label_create(lv_scr_act());
+        lv_label_set_text(label, "Hello Arduino!");
+        lv_obj_align(label, LV_ALIGN_CENTER, 0, 0);
+
+        // in loop()
+        void loop() {
+          lv_task_handler(); // run LVGL tasks
+          delay(5);
+        }
+        ```
+      </Tab>
+      <Tab title="LVGL v8">
+        ```cpp
+        // in setup()
+        lv_obj_t *label = lv_label_create(lv_scr_act());
+        lv_label_set_text(label, "Hello Arduino!");
+        lv_obj_align(label, LV_ALIGN_CENTER, 0, 0);
+
+        // in loop()
+        void loop() {
+          lv_timer_handler(); // run LVGL tasks
+          delay(5);
+        }
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+</Steps>
+
+## Touch input
+
+Each LVGL example includes a `touch.h` file that abstracts your touchscreen driver. Implement `touch_has_signal()`, `touch_touched()`, `touch_released()`, and populate `touch_last_x` / `touch_last_y`, then register the input device:
+
+```cpp
+// LVGL v9
+lv_indev_t *indev = lv_indev_create();
+lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+lv_indev_set_read_cb(indev, my_touchpad_read);
+```
+
+The `my_touchpad_read` callback queries `touch.h` and fills `data->point` and `data->state`.
+
+## Direct render mode
+
+Both examples support a `DIRECT_RENDER_MODE` define that uses the full screen as the LVGL draw buffer. When enabled, you pass the canvas framebuffer pointer directly to LVGL and call `gfx->flush()` in `loop()` instead of relying on the partial flush callback:
+
+```cpp
+#define DIRECT_RENDER_MODE
+
+// on ESP32 with a canvas or RGB panel:
+disp_draw_buf = (lv_color_t *)gfx->getFramebuffer();
+```
+
+<Tip>
+  Using `Arduino_Canvas` as the LVGL framebuffer in direct render mode avoids partial-update tearing. LVGL renders into the canvas buffer and `gfx->flush()` sends the complete frame to the display in one DMA transfer, producing smoother animations.
+</Tip>

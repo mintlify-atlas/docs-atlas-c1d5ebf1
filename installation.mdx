@@ -1,0 +1,104 @@
+---
+title: "Installing the GFX Library for Arduino"
+description: "Install Arduino GFX 1.6.5 via the Arduino IDE Library Manager, manual ZIP download, or PlatformIO. Includes optional dependencies for font and touch UI support."
+---
+
+Arduino GFX is published as **GFX Library for Arduino** (version 1.6.5) by Moon On Our Nation. The easiest way to install it is through the Arduino IDE Library Manager. Manual installation from a ZIP file and PlatformIO are also available.
+
+## Arduino IDE Library Manager
+
+<Steps>
+  <Step title="Open the Library Manager">
+    In the Arduino IDE, go to **Sketch → Include Library → Manage Libraries**.
+
+    The Library Manager panel opens on the left side of the IDE (Arduino IDE 2.x) or in a separate window (Arduino IDE 1.x).
+  </Step>
+  <Step title="Search for the library">
+    In the search box, type:
+
+    ```
+    GFX Library for Arduino
+    ```
+
+    The library by **Moon On Our Nation** should appear at the top of the results.
+  </Step>
+  <Step title="Install">
+    Select the latest version (1.6.5) from the version dropdown and click **Install**.
+
+    The IDE downloads the library and makes it available under **File → Examples → GFX Library for Arduino**.
+  </Step>
+</Steps>
+
+## Manual installation (ZIP)
+
+Use this method if you need a specific version, want to patch the library, or are working in an environment without internet access from the IDE.
+
+<Steps>
+  <Step title="Download the ZIP">
+    Go to the GitHub repository releases page and download the source ZIP for the version you want:
+
+    ```
+    https://github.com/moononournation/Arduino_GFX/releases
+    ```
+
+    You can also download the latest code directly as a ZIP from the main branch using the **Code → Download ZIP** button on GitHub.
+  </Step>
+  <Step title="Install from ZIP in Arduino IDE">
+    In the Arduino IDE, go to **Sketch → Include Library → Add .ZIP Library**.
+
+    Select the downloaded ZIP file. The IDE extracts it into your `libraries` folder automatically.
+  </Step>
+  <Step title="Verify installation">
+    Restart the Arduino IDE if it was already open. Check that the library appears under **File → Examples → GFX Library for Arduino**.
+  </Step>
+</Steps>
+
+## PlatformIO
+
+<Warning>
+  PlatformIO support is community-maintained and not officially supported by the library author. If you encounter issues that only appear on PlatformIO (but not on the Arduino IDE), report them directly to the PlatformIO project rather than to the Arduino GFX issue tracker.
+</Warning>
+
+To use Arduino GFX in a PlatformIO project, add the library to your `platformio.ini`:
+
+```ini
+[env:your_board]
+platform = espressif32
+board = esp32dev
+framework = arduino
+lib_deps =
+    moononournation/GFX Library for Arduino@^1.6.5
+```
+
+## Optional dependencies
+
+Arduino GFX works without any additional libraries, but two optional packages unlock extra features.
+
+### U8g2 font support
+
+[U8g2](https://github.com/olikraus/u8g2) provides hundreds of compressed bitmap fonts, including Unicode/UTF-8 fonts for CJK and international characters.
+
+To enable U8g2 fonts, install the **U8g2** library via the Library Manager and include its header **before** the Arduino GFX header in your sketch:
+
+```cpp
+#include <U8g2lib.h>
+#include <Arduino_GFX_Library.h>
+```
+
+Then set a font and draw text:
+
+```cpp
+gfx->setCursor(10, 20);
+gfx->setFont(u8g2_font_maniac_tr);
+gfx->println("Hello World!");
+```
+
+Browse available fonts at [https://github.com/olikraus/u8g2/wiki/fntlistall](https://github.com/olikraus/u8g2/wiki/fntlistall).
+
+### LVGL touch UI framework
+
+[LVGL](https://lvgl.io) is an embedded graphics UI framework with widgets, animations, and touch input support. Arduino GFX can serve as the display backend for LVGL.
+
+Install the **lvgl** library from the Library Manager, then see the LVGL examples included with Arduino GFX under **File → Examples → GFX Library for Arduino → LvglHelloWorld**.
+
+For setup instructions, see [LVGL integration](/advanced/lvgl).

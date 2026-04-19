@@ -1,0 +1,165 @@
+---
+title: "Using supported dev devices in Arduino GFX"
+description: "Skip manual wiring configuration by selecting your pre-supported dev kit. Uncomment one define and Arduino GFX configures the bus and display automatically."
+---
+
+Arduino GFX includes built-in profiles for a large number of commercial dev kits and display modules. When you use a supported device, you do not need to construct a data bus or display driver manually — a single preprocessor define and a call to `create_default_Arduino_GFX()` handles everything.
+
+## How to enable a dev device
+
+<Steps>
+  <Step title="Open Arduino_GFX_dev_device.h">
+    In the Arduino IDE, open the example sketch you want to use (for example, `PDQgraphicstest`). Navigate to the `Arduino_GFX_dev_device.h` tab.
+  </Step>
+  <Step title="Uncomment your device define">
+    Find the line for your device and remove the `//` comment prefix. For example, to select LilyGo T-Deck:
+
+    ```cpp
+    // #define JC3248W535
+    #define LILYGO_T_DECK
+    // #define LILYGO_T_DISPLAY
+    ```
+
+    Only one device should be uncommented at a time.
+  </Step>
+  <Step title="Use create_default_Arduino_GFX() in your sketch">
+    Replace manual bus and display construction with the helper function:
+
+    ```cpp
+    #include <Arduino_GFX_Library.h>
+
+    #if defined(DISPLAY_DEV_KIT)
+    Arduino_GFX *gfx = create_default_Arduino_GFX();
+    #else
+    // Fallback: define bus and display manually
+    Arduino_DataBus *bus = create_default_Arduino_DataBus();
+    Arduino_GFX *gfx = new Arduino_ILI9341(bus, DF_GFX_RST, 0 /* rotation */, false /* IPS */);
+    #endif
+    ```
+  </Step>
+  <Step title="Initialize as usual">
+    ```cpp
+    void setup() {
+      if (!gfx->begin()) {
+        Serial.println("gfx->begin() failed!");
+      }
+      gfx->fillScreen(RGB565_BLACK);
+    }
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  When `DISPLAY_DEV_KIT` is not defined, `create_default_Arduino_DataBus()` falls back to the Arduino built-in SPI with platform-specific default pins, and the display defaults to `Arduino_ILI9341`. You can override either by constructing them manually instead.
+</Note>
+
+## Supported dev devices
+
+<AccordionGroup>
+  <Accordion title="LilyGo">
+    | Define | Device |
+    |--------|--------|
+    | `LILYGO_T_DECK` | T-Deck |
+    | `LILYGO_T_DECK_PLUS` | T-Deck Plus |
+    | `LILYGO_T_DISPLAY` | T-Display (ST7789) |
+    | `LILYGO_T_DISPLAY_S3` | T-Display-S3 |
+    | `LILYGO_T_Display_S3_AMOLED` | T-Display-S3 AMOLED |
+    | `LILYGO_T_Display_S3_AMOLED_1_64` | T-Display-S3 AMOLED 1.64" |
+    | `LILYGO_T_Display_S3_LONG` | T-Display S3 Long |
+    | `LILYGO_T_DISPLAY_S3_PRO` | T-Display S3 Pro |
+    | `LILYGO_T_QT_PRO` | T-QT Pro |
+    | `LILYGO_T_RGB` | T-RGB |
+    | `LILYGO_T_TRACK` | T-Track |
+    | `LILYGO_T_WATCH_2021` | T-Watch 2021 |
+    | `LILYGO_T4_S3` | T4 S3 |
+  </Accordion>
+  <Accordion title="M5Stack">
+    | Define | Device |
+    |--------|--------|
+    | `M5STACK_CORES3` | M5Stack CoreS3 |
+
+    M5Stack Core Family devices (Core, Core2) are auto-detected via the board selection in Arduino IDE.
+  </Accordion>
+  <Accordion title="Waveshare">
+    | Define | Device |
+    |--------|--------|
+    | `WAVESHARE_ESP32_C6_LCD_1_47` | ESP32-C6-LCD-1.47 |
+    | `WAVESHARE_ESP32_C6_LCD_1_9` | ESP32-C6-LCD-1.9 |
+    | `WAVESHARE_ESP32_S3_LCD_1_3` | ESP32-S3-Touch-LCD-1.3 |
+    | `WAVESHARE_ESP32_S3_LCD_1_3_PRISM` | ESP32-S3-Touch-LCD-1.3 (prism) |
+    | `WAVESHARE_ESP32_S3_LCD_1_46` | ESP32-S3 Round Display 1.46" |
+    | `WAVESHARE_ESP32_S3_LCD_1_47` | ESP32-S3-Touch-LCD-1.47 |
+    | `WAVESHARE_ESP32_S3_LCD_2_8` | ESP32-S3-Touch-LCD-2.8 |
+    | `WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_64` | ESP32-S3-Touch-AMOLED-1.64 |
+    | `WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_8` | ESP32-S3-Touch-AMOLED-1.8 |
+    | `WAVESHARE_ESP32_S3_TOUCH_AMOLED_2_41` | ESP32-S3-Touch-AMOLED-2.41 |
+    | `WAVESHARE_RP2040_LCD_0_96` | RP2040-LCD-0.96 |
+    | `WAVESHARE_RP2040_LCD_1_28` | RP2040-LCD-1.28 (also RP2350-LCD-1.28) |
+    | `WAVESHARE_RP2350_LCD_1_47` | RP2350-LCD-1.47 |
+  </Accordion>
+  <Accordion title="ESP32 generic boards">
+    | Define | Device |
+    |--------|--------|
+    | `ESP32_1732S019` | ESP32-1732S019 |
+    | `ESP32_2432S028` | ESP32-2432S028 |
+    | `ESP32_2424012` | ESP32-2424012 |
+    | `ESP32_3248S035` | ESP32-3248S035 |
+    | `ESP32_4827A043` | ESP32-4827A043 |
+    | `ESP32_4827S043` | ESP32-4827S043 |
+    | `ESP32_8048S043` | ESP32-8048S043 |
+    | `ESP32_8048S070` | ESP32-8048S070 |
+    | `ESP32_S3_BOX_3` | ESP32-S3-Box-3 |
+    | `ESP32_S3_EYE` | ESP32-S3-EYE |
+    | `ESP32_S3_RGB` | ESP32-S3-RGB |
+    | `ESP32_LCDKIT_SPI` | ESP32 LCDKIT (SPI) |
+    | `ESP32_LCDKIT_PAR8A` | ESP32 LCDKIT (8-bit parallel A) |
+    | `ESP32_LCDKIT_PAR16` | ESP32 LCDKIT (16-bit parallel) |
+  </Accordion>
+  <Accordion title="Makerfabs">
+    | Define | Device |
+    |--------|--------|
+    | `MAKERFABS_TFT_TOUCH_3_5` | ESP32 3.5" TFT Touch with Camera |
+    | `MAKERFABS_ESP32_S3_TFT_4_0` | ESP32-S3 TFT 4.0" |
+    | `MAKERFABS_ESP32_S3_TFT_4_3_v1_3` | ESP32-S3 TFT 4.3" v1.3 |
+  </Accordion>
+  <Accordion title="Seeed Studio XIAO">
+    | Define | Device |
+    |--------|--------|
+    | `XIAO_SAMD21_ROUND_DISPLAY` | XIAO SAMD21 Round Display |
+    | `XIAO_ESP32C3_ROUND_DISPLAY` | XIAO ESP32C3 Round Display |
+    | `XIAO_ESP32S3_ROUND_DISPLAY` | XIAO ESP32S3 Round Display |
+  </Accordion>
+  <Accordion title="Wireless-tag and others">
+    | Define | Device |
+    |--------|--------|
+    | `WT32_SC01` | WT32-SC01 |
+    | `ZX2D10GE10R_V4848` | ZX2D10GE10R-V4848 |
+    | `ZX3D50CE02S` | ZX3D50CE02S (also WT32-SC01 Plus) |
+    | `ZX3D95CE01S_AR` | ZX3D95CE01S-AR |
+    | `ZX3D95CE01S_TR` | ZX3D95CE01S-TR |
+    | `ZX7D00CE01S` | QM Smart Panlee 7.0" (ZX7D00CE01S) |
+    | `WZ8048C050` | Elecrow Wizee-ESP32 |
+    | `DLC35010R` | Elecrow ESP Terminal 3.5" (ILI9488) |
+    | `JC1060P470` | Guition JC1060P470 |
+    | `JC3248W535` | JC3248W535 |
+    | `JC3636W518` | JC3636W518 |
+    | `ESPS3_2_1_TP` | ESP32S3-2.1-TP |
+  </Accordion>
+</AccordionGroup>
+
+## Default pin assignments
+
+When no dev device is defined, `create_default_Arduino_DataBus()` uses these platform defaults:
+
+| Platform | CS | DC | RST | BL | SCK | MOSI |
+|---|---|---|---|---|---|---|
+| Arduino Nano / Micro | 9 | 8 | 7 | 6 | 13 | 11 |
+| ESP32 | 5 | 27 | 33 | 22 | 18 | 23 |
+| ESP32-C3 | 7 | 2 | 1 | 3 | 4 | 6 |
+| ESP32-S3 | 40 | 41 | 42 | 48 | 36 | 35 |
+| ESP8266 | 15 | 4 | 2 | 5 | 14 | 13 |
+| Raspberry Pi Pico | 17 | 27 | 26 | 28 | 18 | 19 |
+
+<Note>
+  These defaults match the `HelloWorld` and `PDQgraphicstest` examples. If your wiring differs, construct the data bus and display manually instead of relying on `create_default_Arduino_DataBus()`.
+</Note>

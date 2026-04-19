@@ -1,0 +1,260 @@
+---
+title: "Configuring data bus interfaces for Arduino GFX"
+description: "Choose and configure the right data bus class to connect your display to your microcontroller, from hardware SPI to 16-bit parallel and RGB panel interfaces."
+---
+
+The data bus layer in Arduino GFX decouples the display driver from the physical interface. Every display driver takes an `Arduino_DataBus *` pointer, so you can swap interfaces without changing your drawing code. Pick the class that matches your wiring and platform.
+
+## Hardware SPI
+
+Hardware SPI is the most common interface for small and mid-size TFT displays.
+
+<Tabs>
+  <Tab title="Generic (HWSPI)">
+    `Arduino_HWSPI` wraps the Arduino built-in `SPIClass` and works on nearly every platform.
+
+    ```cpp
+    // Minimal: DC and CS only — SCK/MOSI come from the board's default SPI pins
+    Arduino_DataBus *bus = new Arduino_HWSPI(
+        16 /* DC */,
+        5  /* CS */
+    );
+    ```
+
+    Full constructor signature (from `Arduino_HWSPI.h`):
+
+    ```cpp
+    // ESP32 variant — explicit pin control
+    Arduino_HWSPI(
+        int8_t dc,
+        int8_t cs          = GFX_NOT_DEFINED,
+        int8_t sck         = GFX_NOT_DEFINED,
+        int8_t mosi        = GFX_NOT_DEFINED,
+        int8_t miso        = GFX_NOT_DEFINED,
+        SPIClass *spi      = &SPI,
+        bool is_shared_interface = true
+    );
+
+    // Other platforms
+    Arduino_HWSPI(
+        int8_t dc,
+        int8_t cs          = GFX_NOT_DEFINED,
+        SPIClass *spi      = &SPI,
+        bool is_shared_interface = true
+    );
+    ```
+
+    <Note>
+      Set `is_shared_interface = false` if no other peripheral shares the SPI bus. This avoids per-transaction `beginTransaction` overhead and can improve performance.
+    </Note>
+  </Tab>
+  <Tab title="ESP32 (ESP32SPI)">
+    `Arduino_ESP32SPI` uses the ESP32's native SPI peripheral registers directly for higher throughput and 9-bit SPI support (needed by displays such as HX8357B).
+
+    ```cpp
+    Arduino_DataBus *bus = new Arduino_ESP32SPI(
+        27 /* DC  */,
+        5  /* CS  */,
+        18 /* SCK */,
+        23 /* MOSI */,
+        GFX_NOT_DEFINED /* MISO — omit if write-only */
+    );
+    ```
+
+    Full constructor signature (from `Arduino_ESP32SPI.h`):
+
+    ```cpp
+    // ESP32 (VSPI default)
+    Arduino_ESP32SPI(
+        int8_t dc       = GFX_NOT_DEFINED,
+        int8_t cs       = GFX_NOT_DEFINED,
+        int8_t sck      = GFX_NOT_DEFINED,
+        int8_t mosi     = GFX_NOT_DEFINED,
+        int8_t miso     = GFX_NOT_DEFINED,
+        uint8_t spi_num = VSPI,          // or FSPI on S2/S3/C3/C6
+        bool is_shared_interface = true
+    );
+    ```
+
+    <Note>
+      On ESP32-S2, S3, C3, C6, and newer chips the default bus is `FSPI`. On the original ESP32 it is `VSPI`. Pass the correct constant for your target.
+    </Note>
+  </Tab>
+</Tabs>
+
+## Software SPI
+
+`Arduino_SWSPI` bit-bangs SPI on any GPIO pins. Use it when you cannot reach the hardware SPI pins or when the display requires a non-standard wiring.
+
+```cpp
+// Constructor from Arduino_SWSPI.h
+Arduino_SWSPI(
+    int8_t dc,
+    int8_t cs,
+    int8_t sck,
+    int8_t mosi,
+    int8_t miso = GFX_NOT_DEFINED  // optional, omit for write-only displays
+);
+```
+
+Example:
+
+```cpp
+Arduino_DataBus *bus = new Arduino_SWSPI(
+    8  /* DC   */,
+    9  /* CS   */,
+    13 /* SCK  */,
+    11 /* MOSI */
+);
+```
+
+<Note>
+  Software SPI is significantly slower than hardware SPI. It is suitable for small displays or situations where speed is not critical.
+</Note>
+
+## 8-bit parallel
+
+8-bit parallel interfaces offer much higher throughput than SPI and are common on larger TFT panels.
+
+<Tabs>
+  <Tab title="ESP32 (ESP32PAR8)">
+    `Arduino_ESP32PAR8` directly drives eight data pins on ESP32 variants. It requires explicit assignment of DC, CS, WR, RD, and the eight data lines.
+
+    Constructor signature (from `Arduino_ESP32PAR8.h`):
+
+    ```cpp
+    Arduino_ESP32PAR8(
+        int8_t dc, int8_t cs, int8_t wr, int8_t rd,
+        int8_t d0, int8_t d1, int8_t d2, int8_t d3,
+        int8_t d4, int8_t d5, int8_t d6, int8_t d7
+    );
+    ```
+
+    Example:
+
+    ```cpp
+    Arduino_DataBus *bus = new Arduino_ESP32PAR8(
+        45 /* DC */, GFX_NOT_DEFINED /* CS */, 18 /* WR */, 48 /* RD */,
+        9 /* D0 */, 3 /* D1 */, 8 /* D2 */, 18 /* D3 */,
+        17 /* D4 */, 16 /* D5 */, 15 /* D6 */, 7 /* D7 */
+    );
+    ```
+  </Tab>
+  <Tab title="AVR (AVRPAR8)">
+    `Arduino_AVRPAR8` is optimized for AVR MCUs such as the Arduino Uno, Nano, and Mega. It uses direct port manipulation for maximum speed on those platforms.
+
+    ```cpp
+    // Include the header directly
+    #include <databus/Arduino_AVRPAR8.h>
+
+    Arduino_DataBus *bus = new Arduino_AVRPAR8();
+    // Pins are fixed to the AVR port — see the header for the default mapping.
+    ```
+  </Tab>
+  <Tab title="Raspberry Pi Pico (RPiPicoPAR8)">
+    `Arduino_RPiPicoPAR8` targets the RP2040/RP2350 using PIO state machines for fast parallel output.
+
+    ```cpp
+    #include <databus/Arduino_RPiPicoPAR8.h>
+
+    Arduino_DataBus *bus = new Arduino_RPiPicoPAR8(
+        8  /* DC */, 9  /* CS */, 11 /* WR */, 10 /* RD */,
+        0  /* D0 */, 1  /* D1 */, 2  /* D2 */, 3  /* D3 */,
+        4  /* D4 */, 5  /* D5 */, 6  /* D6 */, 7  /* D7 */
+    );
+    ```
+  </Tab>
+</Tabs>
+
+Additional 8-bit parallel classes: `Arduino_ESP32S2PAR8`, `Arduino_RTLPAR8`, `Arduino_STM32PAR8`, `Arduino_SWPAR8` (software bit-bang).
+
+## 16-bit parallel
+
+16-bit parallel interfaces double the data throughput compared to 8-bit and are used on high-resolution panels.
+
+<Tabs>
+  <Tab title="ESP32 (ESP32PAR16)">
+    `Arduino_ESP32PAR16` extends the 8-bit class with eight additional data pins.
+
+    Constructor signature (from `Arduino_ESP32PAR16.h`):
+
+    ```cpp
+    Arduino_ESP32PAR16(
+        int8_t dc, int8_t cs, int8_t wr, int8_t rd,
+        int8_t d0,  int8_t d1,  int8_t d2,  int8_t d3,
+        int8_t d4,  int8_t d5,  int8_t d6,  int8_t d7,
+        int8_t d8,  int8_t d9,  int8_t d10, int8_t d11,
+        int8_t d12, int8_t d13, int8_t d14, int8_t d15
+    );
+    ```
+
+    Example (Elecrow DLC35010R):
+
+    ```cpp
+    Arduino_DataBus *bus = new Arduino_ESP32PAR16(
+        45 /* DC */, GFX_NOT_DEFINED /* CS */, 18 /* WR */, 48 /* RD */,
+        47 /* D0  */, 21 /* D1  */, 14 /* D2  */, 13 /* D3  */,
+        12 /* D4  */, 11 /* D5  */, 10 /* D6  */, 9  /* D7  */,
+        3  /* D8  */, 8  /* D9  */, 16 /* D10 */, 15 /* D11 */,
+        7  /* D12 */, 6  /* D13 */, 5  /* D14 */, 4  /* D15 */
+    );
+    ```
+  </Tab>
+  <Tab title="Other platforms">
+    Additional 16-bit parallel classes:
+
+    - `Arduino_ESP32S2PAR16` — ESP32-S2
+    - `Arduino_RPiPicoPAR16` — Raspberry Pi Pico / RP2040
+    - `Arduino_AVRPAR16` — AVR (Arduino Mega)
+    - `Arduino_DUEPAR16` — Arduino Due
+    - `Arduino_SWPAR16` — software bit-bang, any platform
+  </Tab>
+</Tabs>
+
+## RGB panel (ESP32-S3 / ESP32-P4)
+
+`Arduino_ESP32RGBPanel` drives 16-bit RGB panels via the ESP32-S3 or ESP32-P4 LCD RGB peripheral. It requires Octal PSRAM and uses a single frame buffer stored in PSRAM.
+
+Constructor signature (from `Arduino_ESP32RGBPanel.h`):
+
+```cpp
+Arduino_ESP32RGBPanel(
+    int8_t de,    int8_t vsync, int8_t hsync, int8_t pclk,
+    int8_t r0,    int8_t r1,    int8_t r2,    int8_t r3,    int8_t r4,
+    int8_t g0,    int8_t g1,    int8_t g2,    int8_t g3,    int8_t g4,    int8_t g5,
+    int8_t b0,    int8_t b1,    int8_t b2,    int8_t b3,    int8_t b4,
+    uint16_t hsync_polarity,    uint16_t hsync_front_porch,
+    uint16_t hsync_pulse_width, uint16_t hsync_back_porch,
+    uint16_t vsync_polarity,    uint16_t vsync_front_porch,
+    uint16_t vsync_pulse_width, uint16_t vsync_back_porch,
+    uint16_t pclk_active_neg    = 0,
+    int32_t  prefer_speed       = GFX_NOT_DEFINED,
+    bool     useBigEndian       = false,
+    uint16_t de_idle_high       = 0,
+    uint16_t pclk_idle_high     = 0,
+    size_t   bounce_buffer_size_px = 0
+);
+```
+
+`Arduino_ESP32RGBPanel` is not an `Arduino_DataBus` subclass. Pass it to an RGB display driver constructor such as `Arduino_RGB_Display` instead:
+
+```cpp
+Arduino_ESP32RGBPanel *rgbpanel = new Arduino_ESP32RGBPanel(
+    40 /* DE */, 41 /* VSYNC */, 42 /* HSYNC */, 39 /* PCLK */,
+    45 /* R0 */, 48 /* R1 */, 47 /* R2 */, 0  /* R3 */, 21 /* R4 */,
+    9  /* G0 */, 46 /* G1 */, 3  /* G2 */, 8  /* G3 */, 16 /* G4 */, 1 /* G5 */,
+    15 /* B0 */, 7  /* B1 */, 6  /* B2 */, 5  /* B3 */, 4  /* B4 */,
+    0 /* hsync_polarity */, 8 /* hsync_front_porch */,
+    4 /* hsync_pulse_width */, 8 /* hsync_back_porch */,
+    0 /* vsync_polarity */, 8 /* vsync_front_porch */,
+    4 /* vsync_pulse_width */, 8 /* vsync_back_porch */
+);
+
+Arduino_GFX *gfx = new Arduino_RGB_Display(
+    480 /* width */, 272 /* height */, rgbpanel
+);
+```
+
+<Note>
+  RGB panel support requires `arduino-esp32` v3.x or later and a board with Octal PSRAM. The older `ESP32LCD8` and `ESP32LCD16` classes only work with v2.x and are not supported in v3.0+.
+</Note>

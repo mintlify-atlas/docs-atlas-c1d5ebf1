@@ -1,80 +1,146 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Arduino GFX quickstart: wire, configure, and draw"
+description: "Learn how to install Arduino GFX, wire up a display, and run a working Hello World sketch in four steps across ESP32, AVR, and Pico boards."
 ---
 
-## Get started in three steps
+Arduino GFX gets you from bare hardware to a working display with just a few lines of code. This guide walks you through installing the library, selecting the right data bus and display driver for your hardware, and running your first sketch.
 
-Get your documentation site running locally and make your first customization.
+<Steps>
+  <Step title="Install the library">
+    Open the Arduino IDE, go to **Sketch → Include Library → Manage Libraries**, search for **GFX Library for Arduino**, and click **Install**.
 
-### Step 1: Set up your local environment
+    For manual installation or PlatformIO, see the [installation guide](/installation).
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Wire your display">
+    Connect your display to your board using SPI (the most common interface). Default pin assignments used by Arduino GFX:
 
-### Step 2: Deploy your changes
+    <Tabs>
+      <Tab title="ESP32">
+        | Signal | Pin |
+        |--------|-----|
+        | CS     | 5   |
+        | DC     | 27  |
+        | RST    | 33  |
+        | BL     | 22  |
+        | SCK    | 18  |
+        | MOSI   | 23  |
+      </Tab>
+      <Tab title="ESP32-S3">
+        | Signal | Pin |
+        |--------|-----|
+        | CS     | 40  |
+        | DC     | 41  |
+        | RST    | 42  |
+        | BL     | 48  |
+        | SCK    | 36  |
+        | MOSI   | 35  |
+      </Tab>
+      <Tab title="Arduino Nano/Micro">
+        | Signal | Pin |
+        |--------|-----|
+        | CS     | 9   |
+        | DC     | 8   |
+        | RST    | 7   |
+        | BL     | 6   |
+        | SCK    | 13  |
+        | MOSI   | 11  |
+        | MISO   | 12  |
+      </Tab>
+      <Tab title="Raspberry Pi Pico">
+        | Signal | Pin |
+        |--------|-----|
+        | CS     | 17  |
+        | DC     | 27  |
+        | RST    | 26  |
+        | BL     | 28  |
+        | SCK    | 18  |
+        | MOSI   | 19  |
+        | MISO   | 16  |
+      </Tab>
+    </Tabs>
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+  <Step title="Configure your display">
+    Create a data bus object and a display driver object. Swap `Arduino_ILI9341` for the driver that matches your screen — see [display setup](/configuration/display-setup) for the full list.
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    ```cpp
+    #include <Arduino_GFX_Library.h>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    // Data bus: hardware SPI with DC and CS pins
+    Arduino_DataBus *bus = create_default_Arduino_DataBus();
 
-### Step 3: Go live
+    // Display driver: ILI9341 240x320 (change to match your screen)
+    Arduino_GFX *gfx = new Arduino_ILI9341(bus, DF_GFX_RST, 0 /* rotation */, false /* IPS */);
+    ```
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    <Tip>
+      If you have a supported dev kit (LilyGo T-Deck, M5Stack, ESP32-S3-Box, etc.), use `create_default_Arduino_GFX()` instead and it will auto-configure everything. See [dev devices](/configuration/dev-devices).
+    </Tip>
+  </Step>
+
+  <Step title="Upload and run">
+    Add `setup()` and `loop()` to initialize the display and draw text:
+
+    ```cpp HelloWorld.ino
+    #include <Arduino_GFX_Library.h>
+
+    #define GFX_BL DF_GFX_BL  // backlight pin
+
+    Arduino_DataBus *bus = create_default_Arduino_DataBus();
+    Arduino_GFX *gfx = new Arduino_ILI9341(bus, DF_GFX_RST, 0, false);
+
+    void setup() {
+      Serial.begin(115200);
+
+      if (!gfx->begin()) {
+        Serial.println("gfx->begin() failed!");
+        return;
+      }
+
+      gfx->fillScreen(RGB565_BLACK);
+
+      // Enable backlight
+    #ifdef GFX_BL
+      pinMode(GFX_BL, OUTPUT);
+      digitalWrite(GFX_BL, HIGH);
+    #endif
+
+      gfx->setCursor(10, 10);
+      gfx->setTextColor(RGB565_RED);
+      gfx->println("Hello World!");
+    }
+
+    void loop() {
+      gfx->setCursor(random(gfx->width()), random(gfx->height()));
+      gfx->setTextColor(random(0xffff), random(0xffff));
+      gfx->setTextSize(random(6), random(6), random(2));
+      gfx->println("Hello World!");
+      delay(1000);
+    }
+    ```
+
+    Upload the sketch. You should see "Hello World!" appear on your display, then random colored text scrolling across.
+
+    <Note>
+      If `gfx->begin()` fails, check your wiring and that the DC and CS pins match what you passed to the data bus constructor. Open Serial Monitor at 115200 baud to see debug output.
+    </Note>
+  </Step>
+</Steps>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Data bus configuration" icon="cable-car" href="/configuration/data-bus">
+    Configure SPI, parallel, or RGB panel interfaces for your specific hardware
+  </Card>
+  <Card title="Display setup" icon="display" href="/configuration/display-setup">
+    Select the right display driver and set rotation, IPS mode, and more
+  </Card>
+  <Card title="Drawing primitives" icon="pen-ruler" href="/guides/drawing-primitives">
+    Draw pixels, lines, shapes, and filled regions
+  </Card>
+  <Card title="Text and fonts" icon="font" href="/guides/text-fonts">
+    Render text with built-in fonts, GFX fonts, and U8g2 Unicode fonts
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

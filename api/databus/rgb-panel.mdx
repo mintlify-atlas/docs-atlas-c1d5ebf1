@@ -1,0 +1,234 @@
+---
+title: 'RGB panel data bus: ESP32-S3 direct LCD interface'
+description: 'Reference for Arduino_ESP32RGBPanel, the memory-mapped RGB LCD peripheral driver for ESP32-S3 and ESP32-P4, used with Arduino_RGB_Display.'
+---
+
+RGB panel displays use a direct parallel RGB interface rather than SPI or 8080-style parallel. The microcontroller continuously feeds pixel data from a framebuffer in PSRAM over dedicated RGB data lines, with HSYNC, VSYNC, DE (data enable), and PCLK (pixel clock) signals to synchronize the panel. There is no command/data protocol — the display receives raw pixel data from memory.
+
+This approach eliminates the need for a transfer on every frame but requires a full framebuffer (typically 16-bit color × width × height bytes) in PSRAM. The ESP32-S3 and ESP32-P4 are currently the only supported targets for this interface.
+
+<Warning>
+  `Arduino_ESP32RGBPanel` requires an ESP32-S3 or ESP32-P4 with octal PSRAM. It does not work on ESP32, ESP32-S2, or ESP32-C3.
+</Warning>
+
+## Arduino_ESP32RGBPanel
+
+The RGB panel bus class. It is not a subclass of `Arduino_DataBus` — it stands alone and is passed directly to `Arduino_RGB_Display`. It configures the ESP32 LCD peripheral and allocates a framebuffer in PSRAM.
+
+```cpp
+Arduino_ESP32RGBPanel *rgbpanel = new Arduino_ESP32RGBPanel(
+  /* de=    */ 40, /* vsync= */ 41, /* hsync= */ 39, /* pclk= */ 42,
+  /* r0=    */ 45, /* r1=    */ 48, /* r2=    */ 47, /* r3=    */ 21, /* r4= */ 14,
+  /* g0=    */ 5,  /* g1=    */ 6,  /* g2=    */ 7,  /* g3=    */ 15, /* g4= */ 16, /* g5= */ 4,
+  /* b0=    */ 8,  /* b1=    */ 3,  /* b2=    */ 46, /* b3=    */ 9,  /* b4= */ 1,
+  /* hsync_polarity=    */ 0, /* hsync_front_porch= */ 8, /* hsync_pulse_width= */ 4, /* hsync_back_porch= */ 8,
+  /* vsync_polarity=    */ 0, /* vsync_front_porch= */ 8, /* vsync_pulse_width= */ 4, /* vsync_back_porch= */ 8,
+  /* pclk_active_neg=   */ 1,
+  /* prefer_speed=      */ GFX_NOT_DEFINED,
+  /* useBigEndian=      */ false,
+  /* de_idle_high=      */ 0,
+  /* pclk_idle_high=    */ 0,
+  /* bounce_buffer_size_px= */ 10 * 480
+);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_ESP32RGBPanel(
+    int8_t de, int8_t vsync, int8_t hsync, int8_t pclk,
+    int8_t r0, int8_t r1, int8_t r2, int8_t r3, int8_t r4,
+    int8_t g0, int8_t g1, int8_t g2, int8_t g3, int8_t g4, int8_t g5,
+    int8_t b0, int8_t b1, int8_t b2, int8_t b3, int8_t b4,
+    uint16_t hsync_polarity, uint16_t hsync_front_porch,
+    uint16_t hsync_pulse_width, uint16_t hsync_back_porch,
+    uint16_t vsync_polarity, uint16_t vsync_front_porch,
+    uint16_t vsync_pulse_width, uint16_t vsync_back_porch,
+    uint16_t pclk_active_neg = 0, int32_t prefer_speed = GFX_NOT_DEFINED,
+    bool useBigEndian = false,
+    uint16_t de_idle_high = 0, uint16_t pclk_idle_high = 0,
+    size_t bounce_buffer_size_px = 0);
+```
+
+### Sync and clock pins
+
+<ParamField path="de" type="int8_t" required>
+  Data Enable (DE) pin. Goes HIGH during active pixel periods. Also called ENABLE or DISP on some panels.
+</ParamField>
+
+<ParamField path="vsync" type="int8_t" required>
+  Vertical sync pin. Pulses once per frame.
+</ParamField>
+
+<ParamField path="hsync" type="int8_t" required>
+  Horizontal sync pin. Pulses once per scan line.
+</ParamField>
+
+<ParamField path="pclk" type="int8_t" required>
+  Pixel clock pin. The display samples data lines on each edge as specified by `pclk_active_neg`.
+</ParamField>
+
+### RGB data pins
+
+<ParamField path="r0–r4" type="int8_t" required>
+  Five red channel pins (5 bits). r0 is LSB, r4 is MSB.
+</ParamField>
+
+<ParamField path="g0–g5" type="int8_t" required>
+  Six green channel pins (6 bits). g0 is LSB, g5 is MSB.
+</ParamField>
+
+<ParamField path="b0–b4" type="int8_t" required>
+  Five blue channel pins (5 bits). b0 is LSB, b4 is MSB.
+</ParamField>
+
+### Timing parameters
+
+These values come from your panel's datasheet. Incorrect timing causes missing rows, shifted images, or a blank screen.
+
+<ParamField path="hsync_polarity" type="uint16_t" required>
+  HSYNC pulse polarity. `0` = active LOW, `1` = active HIGH.
+</ParamField>
+
+<ParamField path="hsync_front_porch" type="uint16_t" required>
+  Number of pixel clocks between the end of active pixels and the HSYNC pulse.
+</ParamField>
+
+<ParamField path="hsync_pulse_width" type="uint16_t" required>
+  Duration of the HSYNC pulse in pixel clocks.
+</ParamField>
+
+<ParamField path="hsync_back_porch" type="uint16_t" required>
+  Number of pixel clocks between the HSYNC pulse and the start of active pixels.
+</ParamField>
+
+<ParamField path="vsync_polarity" type="uint16_t" required>
+  VSYNC pulse polarity. `0` = active LOW, `1` = active HIGH.
+</ParamField>
+
+<ParamField path="vsync_front_porch" type="uint16_t" required>
+  Number of lines between end of active display and VSYNC pulse.
+</ParamField>
+
+<ParamField path="vsync_pulse_width" type="uint16_t" required>
+  Duration of the VSYNC pulse in lines.
+</ParamField>
+
+<ParamField path="vsync_back_porch" type="uint16_t" required>
+  Number of lines between the VSYNC pulse and the start of active display.
+</ParamField>
+
+### Optional parameters
+
+<ParamField path="pclk_active_neg" type="uint16_t" default="0">
+  `1` means data is sampled on the falling edge of PCLK (negative edge active). `0` means rising edge. Most panels use `1`.
+</ParamField>
+
+<ParamField path="prefer_speed" type="int32_t" default="GFX_NOT_DEFINED">
+  Target pixel clock frequency in Hz. Pass `GFX_NOT_DEFINED` to let the driver choose automatically based on resolution and timing.
+</ParamField>
+
+<ParamField path="useBigEndian" type="bool" default="false">
+  Set to `true` if the panel expects big-endian byte order for 16-bit pixel data. Most panels use little-endian.
+</ParamField>
+
+<ParamField path="de_idle_high" type="uint16_t" default="0">
+  DE signal idle level. `0` = idle LOW (normal), `1` = idle HIGH.
+</ParamField>
+
+<ParamField path="pclk_idle_high" type="uint16_t" default="0">
+  PCLK idle level. `0` = idle LOW (normal), `1` = idle HIGH.
+</ParamField>
+
+<ParamField path="bounce_buffer_size_px" type="size_t" default="0">
+  Number of pixels in the DMA bounce buffer. A non-zero value enables bounce-buffer mode, which reduces PSRAM contention and improves stability on busy systems. A typical value is `10 * panel_width`.
+</ParamField>
+
+---
+
+## Arduino_RGB_Display
+
+The display driver class used with `Arduino_ESP32RGBPanel`. It extends `Arduino_GFX` and writes pixel data directly into the PSRAM framebuffer rather than sending commands over a data bus.
+
+```cpp
+Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
+  /* w=          */ 480,
+  /* h=          */ 480,
+  /* rgbpanel=   */ rgbpanel,
+  /* r=          */ 0,         // rotation
+  /* auto_flush= */ true,
+  /* bus=        */ nullptr,   // optional SPI bus for init commands
+  /* rst=        */ GFX_NOT_DEFINED,
+  /* init_ops=   */ gc9503v_type1_init_operations,
+  /* init_ops_len= */ sizeof(gc9503v_type1_init_operations)
+);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_RGB_Display(
+    int16_t w, int16_t h, Arduino_ESP32RGBPanel *rgbpanel,
+    uint8_t r = 0, bool auto_flush = true,
+    Arduino_DataBus *bus = NULL, int8_t rst = GFX_NOT_DEFINED,
+    const uint8_t *init_operations = NULL,
+    size_t init_operations_len = GFX_NOT_DEFINED,
+    uint8_t col_offset1 = 0, uint8_t row_offset1 = 0,
+    uint8_t col_offset2 = 0, uint8_t row_offset2 = 0);
+```
+
+<ParamField path="w" type="int16_t" required>
+  Panel width in pixels.
+</ParamField>
+
+<ParamField path="h" type="int16_t" required>
+  Panel height in pixels.
+</ParamField>
+
+<ParamField path="rgbpanel" type="Arduino_ESP32RGBPanel *" required>
+  Pointer to a constructed `Arduino_ESP32RGBPanel` instance.
+</ParamField>
+
+<ParamField path="r" type="uint8_t" default="0">
+  Initial rotation (0–3, in 90-degree increments).
+</ParamField>
+
+<ParamField path="auto_flush" type="bool" default="true">
+  When `true`, the framebuffer is automatically flushed to the display after each draw operation. Set to `false` to batch multiple draws before calling `flush()` manually.
+</ParamField>
+
+<ParamField path="bus" type="Arduino_DataBus *" default="NULL">
+  Optional SPI or I2C bus for sending initialization commands to the panel controller (e.g., GC9503V over SPI). Pass `NULL` if the panel does not need initialization commands.
+</ParamField>
+
+<ParamField path="rst" type="int8_t" default="GFX_NOT_DEFINED">
+  Hardware reset pin for the panel controller, if present.
+</ParamField>
+
+<ParamField path="init_operations" type="const uint8_t *" default="NULL">
+  Pointer to a byte array of initialization commands. Pre-defined arrays for common controllers (GC9503V, ST7701, HX8394) are declared in `Arduino_RGB_Display.h`.
+</ParamField>
+
+<ParamField path="init_operations_len" type="size_t" default="GFX_NOT_DEFINED">
+  Length of the `init_operations` array. Use `sizeof(array_name)`.
+</ParamField>
+
+---
+
+## How RGB panels differ from SPI and parallel
+
+| Aspect | SPI / Parallel | RGB panel |
+|---|---|---|
+| Pixel transfer | Command-driven (CASET/PASET/RAMWR) | Continuous DMA from framebuffer |
+| CPU involvement per frame | Required for each write | None after setup |
+| Memory required | Low (no framebuffer needed) | Full framebuffer in PSRAM |
+| Framerate | Limited by SPI speed and CPU | Limited by PCLK and PSRAM bandwidth |
+| Supported platforms | Most Arduino platforms | ESP32-S3 and ESP32-P4 only |
+
+<Tip>
+  For RGB panel displays, all drawing happens in PSRAM. Call `gfx->flush()` manually when `auto_flush` is `false` to push changes to the display at the end of each animation frame.
+</Tip>
+
+<Note>
+  The older `Arduino_ESP32LCD8` and `Arduino_ESP32LCD16` classes that used the ESP32-S3 LCD peripheral in Intel 8080 mode are deprecated in arduino-esp32 v3.0 and later. Use `Arduino_ESP32PAR8` or `Arduino_ESP32PAR16` instead.
+</Note>

@@ -1,0 +1,280 @@
+---
+title: 'Text rendering and fonts in Arduino GFX'
+description: 'Render text on any Arduino GFX display using the built-in font, GFXfont custom fonts, or U8g2 fonts with full Unicode and CJK support via setUTF8Print.'
+keywords: ['Arduino GFX', 'text', 'fonts', 'U8g2', 'GFXfont', 'Unicode', 'CJK', 'setCursor', 'setFont']
+---
+
+Arduino GFX inherits from Arduino's `Print` class, so `print()` and `println()` work just like they do on Serial. You position text with `setCursor()`, choose a color with `setTextColor()`, and scale characters with `setTextSize()`. For more advanced typography — proportional fonts, international scripts, or CJK characters — you can switch to GFX custom fonts or the full U8g2 font library.
+
+## Basic text
+
+<Steps>
+
+<Step title="Set the cursor">
+`setCursor(x, y)` positions the top-left corner of the next character. The cursor advances automatically after each character or line.
+
+```cpp
+gfx->setCursor(10, 10);
+```
+</Step>
+
+<Step title="Set the text color">
+Pass one argument for a transparent background (text color only), or two arguments to also fill the character cell with a background color.
+
+```cpp
+gfx->setTextColor(RGB565_RED);                      // transparent bg
+gfx->setTextColor(RGB565_WHITE, RGB565_BLACK);       // white on black
+```
+</Step>
+
+<Step title="Set the text size">
+`setTextSize` scales the built-in 5×8 pixel font by an integer multiplier. Three overloads are available:
+
+```cpp
+void setTextSize(uint8_t s);                                      // uniform X/Y scale
+void setTextSize(uint8_t sx, uint8_t sy);                         // independent X/Y
+void setTextSize(uint8_t sx, uint8_t sy, uint8_t pixel_margin);   // add pixel margin
+```
+
+`pixel_margin` inserts extra blank pixels between each font pixel, which gives a bolder or sparser appearance at large sizes.
+
+```cpp
+gfx->setTextSize(2);               // 2× uniform
+gfx->setTextSize(3, 1);            // 3× wide, normal height
+gfx->setTextSize(2, 2, 1);         // 2×, 1 px margin between pixels
+```
+
+From the HelloWorld example:
+```cpp
+gfx->setTextSize(random(6), random(6), random(2));
+gfx->println("Hello World!");
+```
+</Step>
+
+<Step title="Print text">
+Use `print()` for partial lines and `println()` to append a newline.
+
+```cpp
+gfx->setCursor(10, 10);
+gfx->setTextColor(RGB565_RED);
+gfx->println("Hello World!");
+```
+</Step>
+
+</Steps>
+
+## Text wrapping and bounds
+
+**`setTextWrap(bool)`** — when `true` (the default), text that would extend past the right edge wraps to the next line. Set to `false` to clip instead.
+
+```cpp
+gfx->setTextWrap(false);  // clip at display edge
+```
+
+**`setTextBound(x, y, w, h)`** — constrain text rendering to a rectangular region of the display. Text is clipped to the bounding box, which is useful for updating a fixed-size value area without clearing the whole screen.
+
+```cpp
+// restrict text output to a 120×20 box at (10, 50)
+gfx->setTextBound(10, 50, 120, 20);
+```
+
+**`getTextBounds()`** — calculate the bounding rectangle that a string would occupy at the current cursor position, font, and size. Useful for centering or drawing a highlight box.
+
+```cpp
+int16_t x1, y1;
+uint16_t tw, th;
+gfx->getTextBounds("Hello World!", 1, 16, &x1, &y1, &tw, &th);
+gfx->drawRect(x1 - 1, y1 - 1, tw + 2, th + 2, RGB565_RED);
+gfx->println("Hello World!");
+```
+
+## GFX custom fonts
+
+The built-in 5×8 bitmap font is monospace. For proportional fonts you can load any `GFXfont` pointer — for example the fonts from Adafruit's `Fonts/` folder bundled with many GFX libraries.
+
+```cpp
+#include <Fonts/FreeSans12pt7b.h>
+
+gfx->setFont(&FreeSans12pt7b);
+gfx->setCursor(0, 20);   // note: cursor y is the text baseline with GFXfont
+gfx->println("Proportional text");
+```
+
+Pass `NULL` to return to the built-in font:
+
+```cpp
+gfx->setFont(NULL);  // back to default 5x8 font
+```
+
+## U8g2 fonts
+
+<Note>
+You must `#include <U8g2lib.h>` **before** `#include <Arduino_GFX_Library.h>`. If the include order is reversed, U8g2 font support will not be compiled in.
+</Note>
+
+[U8g2](https://github.com/olikraus/u8g2) provides hundreds of compressed bitmap fonts, including full Unicode and CJK variants. When `U8g2lib.h` is detected at compile time, Arduino GFX automatically enables a second `setFont()` overload that accepts a `const uint8_t *` font pointer.
+
+<Tabs>
+
+<Tab title="Basic U8g2 font">
+```cpp
+#include <U8g2lib.h>
+#include <Arduino_GFX_Library.h>
+
+// ... display initialisation ...
+
+gfx->fillScreen(RGB565_BLACK);
+
+gfx->setCursor(10, 40);
+/* Full U8g2 font list: https://github.com/olikraus/u8g2/wiki/fntlistall */
+gfx->setFont(u8g2_font_maniac_tr);
+gfx->setTextColor(RGB565_RED);
+gfx->println("Hello World!");
+```
+</Tab>
+
+<Tab title="U8g2 Unicode (UTF-8)">
+Enable UTF-8 printing with `setUTF8Print(true)` then print multilingual strings as usual.
+
+```cpp
+#include <U8g2lib.h>
+#include <Arduino_GFX_Library.h>
+
+// ... display initialisation ...
+
+gfx->fillScreen(RGB565_BLACK);
+gfx->setUTF8Print(true); // enable UTF-8 support for print()
+
+gfx->setCursor(0, 16);
+
+gfx->setFont(u8g2_font_unifont_tr);
+gfx->setTextColor(RGB565_RED);
+gfx->println("Hello World!");
+
+gfx->setFont(u8g2_font_unifont_t_polish);
+gfx->setTextColor(RGB565_YELLOW);
+gfx->setCursor(0, 36);
+gfx->println("Witaj świecie!");
+
+gfx->setFont(u8g2_font_unifont_t_vietnamese1);
+gfx->setTextColor(RGB565_LIME);
+gfx->setCursor(0, 56);
+gfx->println("Chào thế giới!");
+
+gfx->setFont(u8g2_font_unifont_t_chinese2);
+gfx->setTextColor(RGB565_CYAN);
+gfx->setCursor(0, 76);
+gfx->println("世界你好!");
+
+gfx->setFont(u8g2_font_unifont_t_japanese1);
+gfx->setTextColor(RGB565_BLUE);
+gfx->setCursor(0, 96);
+gfx->println("こんにちは世界!");
+
+gfx->setFont(u8g2_font_unifont_t_korean1);
+gfx->setTextColor(RGB565_MAGENTA);
+gfx->setCursor(0, 116);
+gfx->println("안녕하세요, 세계입니다!");
+```
+</Tab>
+
+</Tabs>
+
+The full list of U8g2 fonts is at [https://github.com/olikraus/u8g2/wiki/fntlistall](https://github.com/olikraus/u8g2/wiki/fntlistall), and Unifont variants at [https://github.com/olikraus/u8g2/wiki/fntgrpunifont](https://github.com/olikraus/u8g2/wiki/fntgrpunifont).
+
+## Extra bundled CJK fonts
+
+When U8g2lib is present, Arduino GFX also compiles in several high-quality CJK fonts that are not part of U8g2 itself. Use them exactly like any other U8g2 font.
+
+<AccordionGroup>
+
+<Accordion title="u8g2_font_chill7_h_cjk — Chill Bitmap 7px">
+From [Chill-Bitmap v2.400](https://github.com/Warren2060/Chill-Bitmap). A 7-pixel CJK bitmap font.
+
+- Glyphs: 13,478
+- Flash size: ~255 KB
+
+```cpp
+gfx->setFont(u8g2_font_chill7_h_cjk);
+gfx->println("你好世界");
+```
+</Accordion>
+
+<Accordion title="u8g2_font_cubic11_h_cjk — Cubic 11 9px">
+From [Cubic 11 v1.013](https://github.com/ACh-K/Cubic-11). A 9-pixel CJK bitmap font.
+
+- Glyphs: 10,167
+- Flash size: ~338 KB
+
+```cpp
+gfx->setFont(u8g2_font_cubic11_h_cjk);
+gfx->println("你好世界");
+```
+</Accordion>
+
+<Accordion title="u8g2_font_quan7_h_cjk — QuanPixel 7px">
+From [QuanPixel](https://diaowinner.itch.io/galmuri-extended). Covers 18,082 glyphs including rare CJK extension blocks.
+
+- Glyphs: 18,082
+- Flash size: ~335 KB
+
+```cpp
+gfx->setFont(u8g2_font_quan7_h_cjk);
+gfx->println("你好世界");
+```
+</Accordion>
+
+<Accordion title="u8g2_font_unifont_h_chinese — Unifont Chinese subset">
+Simplified + Traditional Chinese (CJK Unified Ideographs), ASCII, and fullwidth forms.
+
+- Glyphs: 22,145
+- Flash size: ~1,024 KB
+
+```cpp
+gfx->setFont(u8g2_font_unifont_h_chinese);
+gfx->println("世界你好！");
+```
+</Accordion>
+
+<Accordion title="u8g2_font_unifont_h_chinese4 — Unifont common Chinese">
+Common Traditional and Simplified Chinese characters only — smaller than the full Chinese subset.
+
+- Glyphs: 7,199
+- Flash size: ~318 KB
+
+```cpp
+gfx->setFont(u8g2_font_unifont_h_chinese4);
+gfx->println("世界你好！");
+```
+</Accordion>
+
+<Accordion title="u8g2_font_unifont_h_cjk — Unifont full CJK">
+Chinese, Japanese, and Korean unified, including hangul syllables and kana.
+
+- Glyphs: 41,364
+- Flash size: ~1,823 KB
+
+```cpp
+gfx->setFont(u8g2_font_unifont_h_cjk);
+gfx->println("日本語 한국어 中文");
+```
+</Accordion>
+
+<Accordion title="u8g2_font_unifont_h_utf8 — Unifont full UTF-8">
+Every glyph in the Unifont JP build — the largest bundled font.
+
+- Glyphs: 57,086
+- Flash size: ~2,243 KB
+
+```cpp
+gfx->setFont(u8g2_font_unifont_h_utf8);
+gfx->setUTF8Print(true);
+gfx->println("Any Unicode string");
+```
+</Accordion>
+
+</AccordionGroup>
+
+<Warning>
+The larger CJK fonts (especially `u8g2_font_unifont_h_cjk` and `u8g2_font_unifont_h_utf8`) require several megabytes of flash. They are not suitable for AVR boards (Arduino Uno, Nano). Use them on ESP32, ESP8266, or RP2040 class devices.
+</Warning>

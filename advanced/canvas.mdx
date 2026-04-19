@@ -1,0 +1,231 @@
+---
+title: "Off-screen canvas rendering with Arduino_GFX framebuffers"
+description: "Use canvas classes to draw into an in-memory framebuffer and flush the result to your display, enabling double buffering, sprite rendering, and reduced flicker."
+---
+
+Canvas classes let you draw into an in-memory framebuffer instead of writing directly to the display. Once your frame is ready, call `flush()` to push the entire buffer to the display in one shot. This approach eliminates visible drawing artifacts and is essential for OLED displays (like SSD1306) that require a full memory dump to update. Four canvas variants are available, each trading color depth for memory consumption.
+
+## Canvas types
+
+<Tabs>
+  <Tab title="Arduino_Canvas">
+    `Arduino_Canvas` stores one 16-bit RGB565 pixel per framebuffer entry — the same color depth your display uses natively. This gives you full 65,536-color fidelity at the cost of the most RAM.
+
+    **Constructor**
+
+    ```cpp
+    Arduino_Canvas(int16_t w, int16_t h, Arduino_G *output,
+                   int16_t output_x = 0, int16_t output_y = 0,
+                   uint8_t rotation = 0);
+    ```
+
+    | Parameter  | Description |
+    | ---------- | ----------- |
+    | `w`        | Canvas width in pixels |
+    | `h`        | Canvas height in pixels |
+    | `output`   | Pointer to the underlying display driver |
+    | `output_x` | X offset on the display where the canvas is placed (default `0`) |
+    | `output_y` | Y offset on the display where the canvas is placed (default `0`) |
+    | `rotation` | Canvas rotation (default `0`) |
+
+    **Memory usage**: `w × h × 2` bytes (2 bytes per pixel)
+
+    ```cpp
+    Arduino_DataBus *bus = new Arduino_HWSPI(16 /* DC */, 5 /* CS */);
+    Arduino_GFX *display = new Arduino_ILI9341(bus, GFX_NOT_DEFINED);
+    Arduino_Canvas *canvas = new Arduino_Canvas(320, 240, display);
+
+    canvas->begin();
+    canvas->fillScreen(RGB565_BLACK);
+    canvas->setCursor(10, 20);
+    canvas->setTextColor(RGB565_WHITE);
+    canvas->println("Hello, canvas!");
+    canvas->flush(); // push framebuffer to display
+    ```
+  </Tab>
+
+  <Tab title="Arduino_Canvas_3bit">
+    `Arduino_Canvas_3bit` packs pixels at 3 bits each (8 colors), using only one quarter of the RAM required by the 16-bit canvas.
+
+    **Constructor**
+
+    ```cpp
+    Arduino_Canvas_3bit(int16_t w, int16_t h, Arduino_G *output,
+                        int16_t output_x = 0, int16_t output_y = 0);
+    ```
+
+    **Memory usage**: `w × h × 2 / 8` bytes (roughly one quarter of 16-bit)
+
+    Colors are quantized to the 3-bit palette on write. Choose this class when RAM is the primary constraint and limited color is acceptable.
+
+    ```cpp
+    Arduino_Canvas_3bit *canvas = new Arduino_Canvas_3bit(128, 128, display);
+    canvas->begin();
+    canvas->fillScreen(RGB565_BLACK);
+    canvas->drawCircle(64, 64, 40, RGB565_GREEN);
+    canvas->flush();
+    ```
+  </Tab>
+
+  <Tab title="Arduino_Canvas_Indexed">
+    `Arduino_Canvas_Indexed` stores one byte per pixel as an index into a 256-entry color lookup table (`COLOR_IDX_SIZE = 256`). This halves RAM compared to 16-bit while supporting up to 256 distinct colors per frame.
+
+    **Constructor**
+
+    ```cpp
+    Arduino_Canvas_Indexed(int16_t w, int16_t h, Arduino_G *output,
+                           int16_t output_x = 0, int16_t output_y = 0,
+                           uint8_t rotation = 0, uint8_t mask_level = 0);
+    ```
+
+    | Parameter    | Description |
+    | ------------ | ----------- |
+    | `mask_level` | Color quantization level: `0` = 16-bit (65536 colors), `1` = 12-bit (4096 colors), `2` = 7-bit (128 colors) |
+
+    **Memory usage**: `w × h × 1` byte (half of 16-bit, plus 512 bytes for the color table)
+
+    You can retrieve the framebuffer and color table directly:
+
+    ```cpp
+    uint8_t  *fb  = canvas->getFramebuffer();
+    uint16_t *lut = canvas->getColorIndex();
+    ```
+
+    ```cpp
+    Arduino_Canvas_Indexed *canvas =
+        new Arduino_Canvas_Indexed(240, 320, display, 0, 0, 0, 1 /* 12-bit palette */);
+    canvas->begin();
+    canvas->fillScreen(RGB565_BLACK);
+    canvas->drawRect(10, 10, 100, 80, RGB565_RED);
+    canvas->flush();
+    ```
+  </Tab>
+
+  <Tab title="Arduino_Canvas_Mono">
+    `Arduino_Canvas_Mono` stores one bit per pixel and is designed for monochrome OLED displays such as the SSD1306 and SH1106. A byte can be oriented horizontally or vertically to match the memory layout of the display driver chip.
+
+    **Constructor**
+
+    ```cpp
+    Arduino_Canvas_Mono(int16_t w, int16_t h, Arduino_G *output,
+                        int16_t output_x = 0, int16_t output_y = 0,
+                        bool verticalByte = false);
+    ```
+
+    | Parameter      | Description |
+    | -------------- | ----------- |
+    | `verticalByte` | `true` for SSD1306/SH1106-style vertical byte layout; `false` for horizontal |
+
+    **Memory usage**: `w × h / 8` bytes (one sixteenth of 16-bit)
+
+    ```cpp
+    Arduino_DataBus *bus = new Arduino_Wire(0x3C, 0x00, 0x40, &Wire);
+    Arduino_G *g = new Arduino_SSD1306(bus, GFX_NOT_DEFINED, 128, 64);
+    Arduino_GFX *gfx = new Arduino_Canvas_Mono(128, 64, g, 0, 0, true /* verticalByte */);
+
+    gfx->begin();
+    gfx->fillScreen(RGB565_BLACK);
+    gfx->flush(); // clear display
+
+    gfx->setCursor(10, 10);
+    gfx->setTextColor(RGB565_WHITE);
+    gfx->println("Hello World!");
+    gfx->flush(); // update display
+    ```
+  </Tab>
+</Tabs>
+
+## Usage pattern
+
+Every canvas workflow follows the same three steps:
+
+<Steps>
+  <Step title="Create and begin">
+    Instantiate the display driver and canvas class, then call `begin()` on the canvas.
+
+    ```cpp
+    Arduino_DataBus *bus = new Arduino_HWSPI(16 /* DC */, 5 /* CS */);
+    Arduino_GFX *display = new Arduino_ILI9341(bus, GFX_NOT_DEFINED);
+    Arduino_Canvas *canvas = new Arduino_Canvas(320, 240, display);
+    canvas->begin();
+    ```
+  </Step>
+
+  <Step title="Draw into the framebuffer">
+    Use any `Arduino_GFX` drawing method. All writes go to RAM — nothing appears on screen yet.
+
+    ```cpp
+    canvas->fillScreen(RGB565_BLACK);
+    canvas->fillCircle(160, 120, 80, RGB565_BLUE);
+    canvas->setTextColor(RGB565_WHITE);
+    canvas->setCursor(120, 115);
+    canvas->println("frame 1");
+    ```
+  </Step>
+
+  <Step title="Flush to the display">
+    Call `flush()` to push the entire framebuffer to the display in one transfer.
+
+    ```cpp
+    canvas->flush();
+    ```
+
+    Call `flush()` each time you want to present a new frame. For animated content, clear and redraw between flushes.
+  </Step>
+</Steps>
+
+## Real-world example: CanvasMonoOLED
+
+The following sketch (from `examples/Canvas/CanvasMonoOLED/`) drives a 128×64 SSD1306 OLED using `Arduino_Canvas_Mono`. The `flush()` after each draw call replaces the need for a separate display-transfer step.
+
+```cpp
+#include <Arduino_GFX_Library.h>
+#include <Wire.h>
+
+Wire.begin(2 /* SDA */, 1 /* SCL */);
+Arduino_DataBus *bus = new Arduino_Wire(0x3C, 0x00, 0x40, &Wire);
+Arduino_G *g = new Arduino_SSD1306(bus, GFX_NOT_DEFINED, 128, 64);
+Arduino_GFX *gfx = new Arduino_Canvas_Mono(128, 64, g, 0, 0, true /* verticalByte */);
+
+void setup() {
+  gfx->begin();
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->flush();
+
+  gfx->setCursor(10, 10);
+  gfx->setTextColor(RGB565_RED);
+  gfx->println("Hello World!");
+  gfx->flush();
+}
+
+void loop() {
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->setCursor(random(gfx->width()), random(gfx->height()));
+  gfx->setTextSize(random(4), random(4), random(2));
+  gfx->println("Hello World!");
+  gfx->flush();
+  delay(1000);
+}
+```
+
+## Memory reference
+
+<Tip>
+  For a 320×240 display, the memory cost of each canvas type is:
+
+  | Canvas type             | Formula         | Memory   |
+  | ----------------------- | --------------- | -------- |
+  | `Arduino_Canvas`        | 320×240×2       | ~150 KB  |
+  | `Arduino_Canvas_Indexed`| 320×240×1       | ~75 KB   |
+  | `Arduino_Canvas_3bit`   | 320×240×2÷8     | ~19 KB   |
+  | `Arduino_Canvas_Mono`   | 320×240÷8       | ~9.4 KB  |
+
+  On microcontrollers with limited SRAM (e.g., an Arduino Uno with 2 KB), only `Arduino_Canvas_Mono` at a small resolution is practical. On ESP32 with PSRAM, `Arduino_Canvas` at full resolution is common.
+</Tip>
+
+## Use cases
+
+- **Double buffering** — draw the next frame while the current one is displayed, then swap with `flush()`.
+- **Sprite rendering** — compose sprites on a canvas before blitting to the display.
+- **OLED displays** — monochrome OLED controllers like the SSD1306 require the full framebuffer to be written at once; `Arduino_Canvas_Mono` provides exactly that.
+- **Reducing flicker** — because drawing happens in RAM, partial update artifacts are never visible.

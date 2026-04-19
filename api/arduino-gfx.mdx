@@ -1,0 +1,591 @@
+---
+title: 'Arduino_GFX class — complete API reference'
+description: 'Full method reference for Arduino_GFX, the abstract base class that provides drawing, text, bitmap, and screen-control APIs for all Arduino GFX displays.'
+---
+
+`Arduino_GFX` is the core graphics class that every display driver in this library extends. It inherits from Arduino's `Print` class, which means you can use `print()` and `println()` to render text to any display. All coordinate values use `int16_t` pixels. Colors are 16-bit RGB565 values.
+
+Two methods are **pure virtual** and must be implemented by each subclass: `begin()` and `writePixelPreclipped()`. All other methods have default implementations that can be optionally overridden.
+
+---
+
+## Initialization
+
+### begin()
+
+Initializes the display and its underlying data bus.
+
+<ParamField path="speed" type="int32_t" default="GFX_NOT_DEFINED">
+  Bus clock speed in Hz. Pass `GFX_NOT_DEFINED` (-1) to use the platform default for the selected bus type.
+</ParamField>
+
+**Returns** `bool` — `true` on success, `false` if initialization failed.
+
+```cpp
+// Use the platform default speed
+gfx->begin();
+
+// Specify an explicit SPI clock
+gfx->begin(40000000); // 40 MHz
+```
+
+<Note>This is a pure virtual method. Every display subclass must implement it.</Note>
+
+### flush()
+
+Pushes any buffered content to the display. On direct-write drivers this is usually a no-op; on canvas-backed drivers it copies the off-screen buffer to the physical display.
+
+<ParamField path="force_flush" type="bool" default="false">
+  When `true`, forces a full refresh even if the driver detects no dirty region.
+</ParamField>
+
+```cpp
+gfx->flush();        // flush only if needed
+gfx->flush(true);    // force a full refresh
+```
+
+---
+
+## Screen control
+
+### setRotation()
+
+Rotates the coordinate system of the display without physically rotating the panel.
+
+<ParamField path="r" type="uint8_t" required>
+  Rotation value: `0` = 0°, `1` = 90°, `2` = 180°, `3` = 270°. Values wrap — passing `4` maps to `0`.
+</ParamField>
+
+```cpp
+gfx->setRotation(1); // landscape
+gfx->setRotation(3); // landscape, flipped
+```
+
+### invertDisplay()
+
+Enables or disables color inversion on the panel.
+
+<ParamField path="i" type="bool" required>
+  `true` to invert colors, `false` to restore normal output.
+</ParamField>
+
+```cpp
+gfx->invertDisplay(true);  // white becomes black, etc.
+gfx->invertDisplay(false);
+```
+
+### displayOn() / displayOff()
+
+Turns the display output on or off without affecting VRAM content. Useful for sleep modes.
+
+```cpp
+gfx->displayOff(); // blank the screen, retain frame buffer
+gfx->displayOn();  // resume display
+```
+
+### enableRoundMode()
+
+Enables clipping for circular displays (e.g., round watch faces). When active, `drawPixel` and fast-line helpers silently skip pixels outside the circle inscribed in the current `width()` × `height()` bounding box.
+
+**Returns** `bool` — `true` if the mode was successfully enabled, `false` if memory allocation for the clip table failed.
+
+```cpp
+if (!gfx->enableRoundMode()) {
+  Serial.println("Round mode requires extra RAM");
+}
+```
+
+### fillScreen()
+
+Fills the entire display with a solid color.
+
+<ParamField path="color" type="uint16_t" required>
+  16-bit RGB565 color value. Use `color565()` or the `RGB565_*` constants.
+</ParamField>
+
+```cpp
+gfx->fillScreen(RGB565_BLACK);
+gfx->fillScreen(gfx->color565(0, 128, 255)); // sky blue
+```
+
+### width() / height()
+
+Return the display dimensions **after** applying the current rotation.
+
+```cpp
+int16_t w = gfx->width();  // horizontal pixel count
+int16_t h = gfx->height(); // vertical pixel count
+```
+
+### getRotation()
+
+Returns the current rotation setting.
+
+**Returns** `uint8_t` — value in the range 0–3.
+
+```cpp
+uint8_t r = gfx->getRotation();
+```
+
+---
+
+## Pixel operations
+
+### drawPixel()
+
+Draws a single pixel, including bounds checking and transaction wrapping.
+
+<ParamField path="x" type="int16_t" required>X coordinate.</ParamField>
+<ParamField path="y" type="int16_t" required>Y coordinate.</ParamField>
+<ParamField path="color" type="uint16_t" required>RGB565 color.</ParamField>
+
+```cpp
+gfx->drawPixel(10, 20, RGB565_RED);
+```
+
+### writePixel()
+
+Draws a single pixel inside an already-open write transaction. Call `startWrite()` before using this method in a loop to avoid per-pixel transaction overhead.
+
+<ParamField path="x" type="int16_t" required>X coordinate.</ParamField>
+<ParamField path="y" type="int16_t" required>Y coordinate.</ParamField>
+<ParamField path="color" type="uint16_t" required>RGB565 color.</ParamField>
+
+```cpp
+gfx->startWrite();
+for (int i = 0; i < 100; i++) {
+  gfx->writePixel(i, 50, RGB565_GREEN);
+}
+gfx->endWrite();
+```
+
+### writePixelPreclipped()
+
+The lowest-level pixel primitive. Writes a pixel at a position that is **guaranteed to be within bounds** — no clipping is performed. Must be implemented by every subclass.
+
+<ParamField path="x" type="int16_t" required>X coordinate (must be within display bounds).</ParamField>
+<ParamField path="y" type="int16_t" required>Y coordinate (must be within display bounds).</ParamField>
+<ParamField path="color" type="uint16_t" required>RGB565 color.</ParamField>
+
+<Warning>Passing out-of-bounds coordinates to `writePixelPreclipped()` results in undefined behavior. Always validate coordinates before calling this method directly.</Warning>
+
+---
+
+## Line drawing
+
+### drawLine()
+
+Draws a line between two points using the most efficient algorithm available (fast-V, fast-H, or Bresenham's).
+
+<ParamField path="x0" type="int16_t" required>Start X.</ParamField>
+<ParamField path="y0" type="int16_t" required>Start Y.</ParamField>
+<ParamField path="x1" type="int16_t" required>End X.</ParamField>
+<ParamField path="y1" type="int16_t" required>End Y.</ParamField>
+<ParamField path="color" type="uint16_t" required>RGB565 color.</ParamField>
+
+```cpp
+gfx->drawLine(0, 0, 239, 319, RGB565_WHITE);
+```
+
+### drawFastVLine()
+
+Draws a vertical line from `(x, y)` downward for `h` pixels. Faster than `drawLine()` for vertical segments.
+
+<ParamField path="x" type="int16_t" required>X coordinate.</ParamField>
+<ParamField path="y" type="int16_t" required>Y start coordinate.</ParamField>
+<ParamField path="h" type="int16_t" required>Height in pixels.</ParamField>
+<ParamField path="color" type="uint16_t" required>RGB565 color.</ParamField>
+
+```cpp
+gfx->drawFastVLine(120, 0, gfx->height(), RGB565_GRAY);
+```
+
+### drawFastHLine()
+
+Draws a horizontal line from `(x, y)` rightward for `w` pixels.
+
+<ParamField path="x" type="int16_t" required>X start coordinate.</ParamField>
+<ParamField path="y" type="int16_t" required>Y coordinate.</ParamField>
+<ParamField path="w" type="int16_t" required>Width in pixels.</ParamField>
+<ParamField path="color" type="uint16_t" required>RGB565 color.</ParamField>
+
+```cpp
+gfx->drawFastHLine(0, 160, gfx->width(), RGB565_GRAY);
+```
+
+### writeLine()
+
+Draws a line within an open write transaction. Automatically delegates to `writeFastVLine()`, `writeFastHLine()`, or `writeSlashLine()` depending on the angle.
+
+<ParamField path="x0" type="int16_t" required>Start X.</ParamField>
+<ParamField path="y0" type="int16_t" required>Start Y.</ParamField>
+<ParamField path="x1" type="int16_t" required>End X.</ParamField>
+<ParamField path="y1" type="int16_t" required>End Y.</ParamField>
+<ParamField path="color" type="uint16_t" required>RGB565 color.</ParamField>
+
+---
+
+## Shape drawing
+
+### Rectangles
+
+**`drawRect()`** — outline only.
+
+<ParamField path="x" type="int16_t" required>Top-left X.</ParamField>
+<ParamField path="y" type="int16_t" required>Top-left Y.</ParamField>
+<ParamField path="w" type="int16_t" required>Width in pixels.</ParamField>
+<ParamField path="h" type="int16_t" required>Height in pixels.</ParamField>
+<ParamField path="color" type="uint16_t" required>RGB565 color.</ParamField>
+
+**`fillRect()`** — filled rectangle. Same parameters as `drawRect()`.
+
+**`writeFillRect()`** — filled rectangle inside an open write transaction.
+
+```cpp
+gfx->drawRect(10, 10, 100, 50, RGB565_RED);
+gfx->fillRect(10, 10, 100, 50, RGB565_BLUE);
+```
+
+### Circles
+
+**`drawCircle()`** — outline.
+
+<ParamField path="x0" type="int16_t" required>Center X.</ParamField>
+<ParamField path="y0" type="int16_t" required>Center Y.</ParamField>
+<ParamField path="r" type="int16_t" required>Radius in pixels.</ParamField>
+<ParamField path="color" type="uint16_t" required>RGB565 color.</ParamField>
+
+**`fillCircle()`** — filled circle. Same parameters.
+
+```cpp
+gfx->drawCircle(120, 160, 50, RGB565_GREEN);
+gfx->fillCircle(120, 160, 50, RGB565_GREEN);
+```
+
+### Triangles
+
+**`drawTriangle()`** — outline.
+
+<ParamField path="x0" type="int16_t" required>First vertex X.</ParamField>
+<ParamField path="y0" type="int16_t" required>First vertex Y.</ParamField>
+<ParamField path="x1" type="int16_t" required>Second vertex X.</ParamField>
+<ParamField path="y1" type="int16_t" required>Second vertex Y.</ParamField>
+<ParamField path="x2" type="int16_t" required>Third vertex X.</ParamField>
+<ParamField path="y2" type="int16_t" required>Third vertex Y.</ParamField>
+<ParamField path="color" type="uint16_t" required>RGB565 color.</ParamField>
+
+**`fillTriangle()`** — filled triangle. Same parameters.
+
+```cpp
+gfx->drawTriangle(60, 10, 10, 90, 110, 90, RGB565_YELLOW);
+```
+
+### Rounded rectangles
+
+**`drawRoundRect()`** — outline.
+
+<ParamField path="x0" type="int16_t" required>Top-left X.</ParamField>
+<ParamField path="y0" type="int16_t" required>Top-left Y.</ParamField>
+<ParamField path="w" type="int16_t" required>Width in pixels.</ParamField>
+<ParamField path="h" type="int16_t" required>Height in pixels.</ParamField>
+<ParamField path="radius" type="int16_t" required>Corner radius in pixels.</ParamField>
+<ParamField path="color" type="uint16_t" required>RGB565 color.</ParamField>
+
+**`fillRoundRect()`** — filled. Same parameters.
+
+```cpp
+gfx->drawRoundRect(10, 10, 100, 50, 8, RGB565_CYAN);
+gfx->fillRoundRect(10, 10, 100, 50, 8, RGB565_CYAN);
+```
+
+### Ellipses
+
+**`drawEllipse()`** — outline.
+
+<ParamField path="x" type="int16_t" required>Center X.</ParamField>
+<ParamField path="y" type="int16_t" required>Center Y.</ParamField>
+<ParamField path="rx" type="int16_t" required>Horizontal radius in pixels.</ParamField>
+<ParamField path="ry" type="int16_t" required>Vertical radius in pixels.</ParamField>
+<ParamField path="color" type="uint16_t" required>RGB565 color.</ParamField>
+
+**`fillEllipse()`** — filled. Same parameters.
+
+```cpp
+gfx->drawEllipse(120, 160, 80, 40, RGB565_MAGENTA);
+gfx->fillEllipse(120, 160, 80, 40, RGB565_MAGENTA);
+```
+
+### Arcs
+
+**`drawArc()`** — draws the outline of an annular arc (ring segment).
+
+<ParamField path="x" type="int16_t" required>Center X.</ParamField>
+<ParamField path="y" type="int16_t" required>Center Y.</ParamField>
+<ParamField path="r1" type="int16_t" required>Outer radius in pixels.</ParamField>
+<ParamField path="r2" type="int16_t" required>Inner radius in pixels. Set equal to `r1` for a thin arc.</ParamField>
+<ParamField path="start" type="float" required>Start angle in degrees (0 = top, clockwise).</ParamField>
+<ParamField path="end" type="float" required>End angle in degrees.</ParamField>
+<ParamField path="color" type="uint16_t" required>RGB565 color.</ParamField>
+
+**`fillArc()`** — filled arc (pie/wedge segment). Same parameters.
+
+```cpp
+// Draw a progress arc from 0° to 270°
+gfx->fillArc(120, 160, 60, 40, 0, 270, RGB565_GREEN);
+```
+
+<Tip>Angles are measured clockwise from 12 o'clock (0°). A full circle is 0° to 360°.</Tip>
+
+---
+
+## Bitmap drawing
+
+### 1-bit bitmaps
+
+**`drawBitmap(x, y, bitmap, w, h, color)`** — draws a 1-bit packed bitmap using the given foreground color on a transparent background.
+
+**`drawBitmap(x, y, bitmap, w, h, color, bg)`** — same with explicit background color fill.
+
+**`drawXBitmap(x, y, bitmap, w, h, color)`** — same as `drawBitmap` but for XBM-format bitmaps (LSB-first bit order).
+
+<ParamField path="x" type="int16_t" required>Top-left X.</ParamField>
+<ParamField path="y" type="int16_t" required>Top-left Y.</ParamField>
+<ParamField path="bitmap" type="const uint8_t[]" required>Pointer to the bitmap data in program memory (PROGMEM).</ParamField>
+<ParamField path="w" type="int16_t" required>Bitmap width in pixels.</ParamField>
+<ParamField path="h" type="int16_t" required>Bitmap height in pixels.</ParamField>
+<ParamField path="color" type="uint16_t" required>Foreground color.</ParamField>
+
+### Grayscale bitmaps
+
+**`drawGrayscaleBitmap(x, y, bitmap, w, h)`** — draws an 8-bit grayscale bitmap, converting each byte to RGB565.
+
+**`drawGrayscaleBitmap(x, y, bitmap, mask, w, h)`** — same with an 8-bit alpha mask.
+
+### 16-bit RGB565 bitmaps
+
+**`draw16bitRGBBitmap(x, y, bitmap, w, h)`** — draws a raw RGB565 bitmap. The most common format for full-color images.
+
+**`draw16bitRGBBitmapWithMask(x, y, bitmap, mask, w, h)`** — draws RGB565 with a 1-bit transparency mask.
+
+**`draw16bitRGBBitmapWithTranColor(x, y, bitmap, transparent_color, w, h)`** — draws RGB565 and treats one specific color value as transparent.
+
+<ParamField path="x" type="int16_t" required>Top-left X.</ParamField>
+<ParamField path="y" type="int16_t" required>Top-left Y.</ParamField>
+<ParamField path="bitmap" type="uint16_t*" required>Pointer to RGB565 pixel data.</ParamField>
+<ParamField path="w" type="int16_t" required>Image width in pixels.</ParamField>
+<ParamField path="h" type="int16_t" required>Image height in pixels.</ParamField>
+<ParamField path="transparent_color" type="uint16_t">Color value to treat as transparent (for `WithTranColor` variant).</ParamField>
+
+```cpp
+// Draw a full-color splash screen stored in flash
+extern const uint16_t splash_data[];
+gfx->draw16bitRGBBitmap(0, 0, splash_data, 240, 320);
+```
+
+### 24-bit RGB bitmaps
+
+**`draw24bitRGBBitmap(x, y, bitmap, w, h)`** — draws a 24-bit RGB bitmap (3 bytes per pixel, R/G/B order), converting to RGB565 on the fly.
+
+**`draw24bitRGBBitmap(x, y, bitmap, mask, w, h)`** — same with a 1-bit transparency mask.
+
+### Indexed and 3-bit bitmaps
+
+**`drawIndexedBitmap(x, y, bitmap, color_index, w, h, x_skip)`** — draws an 8-bit indexed bitmap, looking up each byte in a `uint16_t` palette of up to 256 entries.
+
+**`drawIndexedBitmap(x, y, bitmap, color_index, chroma_key, w, h, x_skip)`** — same with a chroma-key index treated as transparent.
+
+**`draw3bitRGBBitmap(x, y, bitmap, w, h)`** — draws a packed 3-bit-per-pixel bitmap (8 colors).
+
+<ParamField path="bitmap" type="uint8_t*" required>Pointer to index data (one byte per pixel for indexed; packed for 3-bit).</ParamField>
+<ParamField path="color_index" type="uint16_t*" required>Palette array of RGB565 colors (indexed variant only).</ParamField>
+<ParamField path="chroma_key" type="uint8_t">Index entry to treat as transparent.</ParamField>
+<ParamField path="x_skip" type="int16_t" default="0">Number of source pixels to skip per row (useful for sub-region rendering).</ParamField>
+
+---
+
+## Text rendering
+
+Arduino_GFX inherits from `Print`, so `print()`, `println()`, and `write()` all work as expected.
+
+### Cursor positioning
+
+**`setCursor(x, y)`** — sets the text cursor position for the next `print()` call.
+
+<ParamField path="x" type="int16_t" required>X coordinate in pixels.</ParamField>
+<ParamField path="y" type="int16_t" required>Y coordinate in pixels.</ParamField>
+
+**`getCursorX()`** — returns current cursor X as `int16_t`.
+
+**`getCursorY()`** — returns current cursor Y as `int16_t`.
+
+```cpp
+gfx->setCursor(10, 30);
+gfx->print("Hello, world!");
+```
+
+### Text color
+
+**`setTextColor(c)`** — sets foreground color. Background is transparent (same color used for both fg and bg, so no background rectangle is drawn).
+
+**`setTextColor(c, bg)`** — sets foreground and a distinct background color, which fills the glyph bounding box.
+
+<ParamField path="c" type="uint16_t" required>RGB565 foreground color.</ParamField>
+<ParamField path="bg" type="uint16_t">RGB565 background color.</ParamField>
+
+```cpp
+gfx->setTextColor(RGB565_WHITE);                  // transparent background
+gfx->setTextColor(RGB565_WHITE, RGB565_BLACK);    // opaque background
+```
+
+### Text size
+
+**`setTextSize(s)`** — sets uniform pixel scaling for text.
+
+**`setTextSize(sx, sy)`** — sets independent horizontal and vertical scaling.
+
+**`setTextSize(sx, sy, pixel_margin)`** — sets scaling plus a gap in pixels between character pixels (for a "dot matrix" effect).
+
+<ParamField path="s" type="uint8_t" required>Uniform scale factor (1 = native size, 2 = double, etc.).</ParamField>
+<ParamField path="sx" type="uint8_t" required>Horizontal scale factor.</ParamField>
+<ParamField path="sy" type="uint8_t" required>Vertical scale factor.</ParamField>
+<ParamField path="pixel_margin" type="uint8_t" default="0">Gap between pixel blocks within each glyph.</ParamField>
+
+```cpp
+gfx->setTextSize(2);       // 2× scale in both axes
+gfx->setTextSize(2, 3);    // 2× wide, 3× tall
+gfx->setTextSize(2, 2, 1); // 2× scale with 1-pixel spacing between dots
+```
+
+### Text wrapping and bounds
+
+**`setTextWrap(w)`** — controls automatic line wrapping at the right edge.
+
+<ParamField path="w" type="bool" required>`true` to wrap to the next line, `false` to clip at the right edge.</ParamField>
+
+**`setTextBound(x, y, w, h)`** — restricts text rendering to a rectangular region.
+
+<ParamField path="x" type="int16_t" required>Left boundary.</ParamField>
+<ParamField path="y" type="int16_t" required>Top boundary.</ParamField>
+<ParamField path="w" type="int16_t" required>Region width in pixels.</ParamField>
+<ParamField path="h" type="int16_t" required>Region height in pixels.</ParamField>
+
+**`getTextBounds(string, x, y, &x1, &y1, &w, &h)`** — calculates the bounding box a string would occupy if drawn at `(x, y)`.
+
+<ParamField path="string" type="const char*" required>The string to measure.</ParamField>
+<ParamField path="x" type="int16_t" required>Hypothetical cursor X.</ParamField>
+<ParamField path="y" type="int16_t" required>Hypothetical cursor Y.</ParamField>
+<ParamField path="x1" type="int16_t*" required>Output: actual left edge of bounding box.</ParamField>
+<ParamField path="y1" type="int16_t*" required>Output: actual top edge of bounding box.</ParamField>
+<ParamField path="w" type="uint16_t*" required>Output: bounding box width.</ParamField>
+<ParamField path="h" type="uint16_t*" required>Output: bounding box height.</ParamField>
+
+```cpp
+int16_t x1, y1;
+uint16_t w, h;
+gfx->getTextBounds("Hello", 0, 0, &x1, &y1, &w, &h);
+// Center the string horizontally
+gfx->setCursor((gfx->width() - w) / 2, 100);
+gfx->print("Hello");
+```
+
+### Fonts
+
+**`setFont(GFXfont*)`** — switches to an Adafruit GFX proportional font. Pass `NULL` to return to the built-in 5×7 fixed-width font.
+
+**`setFont(uint8_t* u8g2font)`** — switches to a U8g2 font (requires the U8g2 library to be installed).
+
+**`setUTF8Print(bool)`** — enables UTF-8 multi-byte character decoding when using U8g2 fonts. Required for CJK and other extended Unicode ranges.
+
+<ParamField path="f" type="const GFXfont*">Pointer to a GFXfont structure, or `NULL` for the built-in font.</ParamField>
+<ParamField path="font" type="const uint8_t*">Pointer to a U8g2 font array (U8g2 library must be present).</ParamField>
+
+```cpp
+#include "font/FreeSans12pt7b.h"
+gfx->setFont(&FreeSans12pt7b);
+gfx->setCursor(10, 40);
+gfx->print("Proportional font");
+
+// Return to built-in font
+gfx->setFont(NULL);
+```
+
+### write()
+
+Renders a single character at the current cursor position and advances the cursor. Called internally by `print()` and `println()`.
+
+<ParamField path="c" type="uint8_t" required>Character code to draw.</ParamField>
+
+**Returns** `size_t` — always `1`.
+
+---
+
+## Color helpers
+
+### color565()
+
+Converts 8-bit R, G, B components to a packed 16-bit RGB565 value.
+
+<ParamField path="red" type="uint8_t" required>Red channel (0–255).</ParamField>
+<ParamField path="green" type="uint8_t" required>Green channel (0–255).</ParamField>
+<ParamField path="blue" type="uint8_t" required>Blue channel (0–255).</ParamField>
+
+**Returns** `uint16_t` — packed RGB565 color.
+
+```cpp
+uint16_t sky = gfx->color565(135, 206, 235);
+```
+
+### RGB565() macro
+
+A compile-time macro equivalent to `color565()`. Slightly faster for constant values since the math happens at compile time.
+
+```cpp
+#define RGB565(r, g, b) ((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
+
+uint16_t orange = RGB565(255, 165, 0);
+```
+
+### Predefined color constants
+
+The library includes `RGB565_*` constants for every CSS named color. A selection of common ones:
+
+| Constant | Approximate color |
+|---|---|
+| `RGB565_BLACK` | Black |
+| `RGB565_WHITE` | White |
+| `RGB565_RED` | Red |
+| `RGB565_GREEN` | Green |
+| `RGB565_BLUE` | Blue |
+| `RGB565_YELLOW` | Yellow |
+| `RGB565_CYAN` | Cyan |
+| `RGB565_MAGENTA` | Magenta |
+| `RGB565_ORANGE` | Orange |
+| `RGB565_GRAY` | 50% gray |
+
+The full list of 140+ constants mirrors the [CSS named color keywords](https://www.w3.org/wiki/CSS/Properties/color/keywords) and follows the pattern `RGB565_<COLORNAME>` in uppercase.
+
+---
+
+## Transaction API
+
+For maximum performance, wrap batches of draw calls in a transaction. This avoids per-operation bus overhead on SPI and parallel buses.
+
+```cpp
+gfx->startWrite();
+for (int x = 0; x < 100; x++) {
+  for (int y = 0; y < 100; y++) {
+    gfx->writePixelPreclipped(x, y, RGB565_BLUE);
+  }
+}
+gfx->endWrite();
+```
+
+<Warning>Never call `startWrite()` without a matching `endWrite()`. Mismatched calls will lock up the bus.</Warning>
+
+| Method | Description |
+|---|---|
+| `startWrite()` | Opens a bus transaction. |
+| `endWrite()` | Closes a bus transaction. |
+| `writeFastVLine()` | Vertical line within a transaction. |
+| `writeFastHLine()` | Horizontal line within a transaction. |
+| `writeFillRectPreclipped()` | Filled rectangle (no bounds check) within a transaction. |

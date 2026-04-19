@@ -1,0 +1,287 @@
+---
+title: 'Arduino_DataBus class — data bus API reference'
+description: 'Arduino_DataBus abstract base class reference. Covers the pure-virtual write interface, transaction API, and send convenience methods for all bus types.'
+---
+
+`Arduino_DataBus` is the abstract base class that all hardware communication drivers in this library extend. It defines a uniform interface for sending commands and pixel data to a display controller regardless of the underlying bus — SPI, 8-bit parallel, 16-bit parallel, I2C, or others.
+
+You never instantiate `Arduino_DataBus` directly. Instead, you construct one of its concrete subclasses (such as `Arduino_HWSPI`, `Arduino_ESP32SPI`, or `Arduino_8080`) and pass a pointer to the display driver constructor.
+
+<Note>All methods marked as pure virtual (`= 0`) must be implemented by every concrete bus subclass. Methods without `= 0` have default implementations that delegate to the virtual primitives.</Note>
+
+---
+
+## Bus lifecycle
+
+### begin()
+
+Initializes the bus hardware — sets up SPI peripherals, GPIO directions, and DMA where applicable.
+
+<ParamField path="speed" type="int32_t" default="SPI_DEFAULT_FREQ">
+  Clock frequency in Hz. The default varies by platform: 40 MHz on ESP32/ESP8266, 8 MHz on AVR, 40 MHz on Teensy 3/4, and so on. Pass `GFX_NOT_DEFINED` (-1) to use the platform default.
+</ParamField>
+<ParamField path="dataMode" type="int8_t" default="GFX_NOT_DEFINED">
+  SPI data mode (0–3). Pass `GFX_NOT_DEFINED` to use the bus default (usually mode 0).
+</ParamField>
+
+**Returns** `bool` — `true` on success.
+
+This is a **pure virtual** method. Each bus subclass implements platform-specific initialization here.
+
+---
+
+## Write transaction API
+
+All display writes must be wrapped in a `beginWrite()` / `endWrite()` pair. This allows the bus driver to assert chip-select, acquire a mutex, or claim a DMA channel once per batch rather than once per byte.
+
+### beginWrite()
+
+Opens a write transaction. Asserts CS, configures the bus for data transfer, and acquires any shared resources.
+
+```cpp
+bus->beginWrite();
+bus->writeCommand(0x2C); // Memory Write command
+bus->writeRepeat(RGB565_BLACK, 320 * 240);
+bus->endWrite();
+```
+
+### endWrite()
+
+Closes the write transaction. Releases CS and any shared resources.
+
+<Warning>Every `beginWrite()` call must be paired with exactly one `endWrite()`. Omitting `endWrite()` will permanently stall the bus.</Warning>
+
+---
+
+## Command and data primitives
+
+These pure-virtual methods send individual bytes or 16-bit words to the display controller. They must be called inside a `beginWrite()` / `endWrite()` transaction.
+
+### writeCommand()
+
+Sends an 8-bit command byte. On buses that have a dedicated D/C pin, this drives D/C low to signal "command mode".
+
+<ParamField path="c" type="uint8_t" required>
+  Command byte to transmit (e.g., `0x2A` for Column Address Set on most TFT controllers).
+</ParamField>
+
+```cpp
+bus->beginWrite();
+bus->writeCommand(0x2A); // Column Address Set
+bus->write16(0);         // start col high byte + low byte
+bus->write16(239);       // end col
+bus->endWrite();
+```
+
+### writeCommand16()
+
+Sends a 16-bit command. Used by display controllers that expect two-byte opcodes.
+
+<ParamField path="c" type="uint16_t" required>16-bit command value, sent MSB first.</ParamField>
+
+### writeCommandBytes()
+
+Sends a sequence of command bytes as a burst.
+
+<ParamField path="data" type="uint8_t*" required>Pointer to the command byte array.</ParamField>
+<ParamField path="len" type="uint32_t" required>Number of bytes to send.</ParamField>
+
+### write()
+
+Sends a single data byte. D/C pin is driven high to signal "data mode".
+
+<ParamField path="d" type="uint8_t" required>Data byte.</ParamField>
+
+### write16()
+
+Sends a 16-bit data word, MSB first. Used for sending RGB565 pixel values one at a time.
+
+<ParamField path="d" type="uint16_t" required>Data word.</ParamField>
+
+### writeRepeat()
+
+Sends the same 16-bit pixel value `len` times. Highly optimized — many bus drivers implement this with DMA to fill large rectangles efficiently.
+
+<ParamField path="p" type="uint16_t" required>RGB565 pixel value to repeat.</ParamField>
+<ParamField path="len" type="uint32_t" required>Number of repetitions.</ParamField>
+
+```cpp
+// Fill the entire screen with blue without a pixel loop
+bus->beginWrite();
+bus->writeRepeat(RGB565_BLUE, 240UL * 320UL);
+bus->endWrite();
+```
+
+### writeBytes()
+
+Sends a raw byte array as data.
+
+<ParamField path="data" type="uint8_t*" required>Pointer to the data buffer.</ParamField>
+<ParamField path="len" type="uint32_t" required>Number of bytes to send.</ParamField>
+
+### writePixels()
+
+Sends an array of RGB565 pixel values. Like `writeBytes()` but the unit is 16-bit pixels rather than bytes.
+
+<ParamField path="data" type="uint16_t*" required>Pointer to the pixel buffer.</ParamField>
+<ParamField path="len" type="uint32_t" required>Number of pixels (not bytes) to send.</ParamField>
+
+```cpp
+uint16_t pixels[320];
+// ... fill pixels ...
+bus->beginWrite();
+bus->writePixels(pixels, 320);
+bus->endWrite();
+```
+
+---
+
+## Combined command + data helpers
+
+These non-virtual convenience methods combine a command write with one or two data writes in a single call.
+
+| Method | Description |
+|---|---|
+| `writeC8D8(c, d)` | 8-bit command followed by 8-bit data. |
+| `writeC8D16(c, d)` | 8-bit command followed by 16-bit data. |
+| `writeC16D16(c, d)` | 16-bit command followed by 16-bit data. |
+| `writeC8D16D16(c, d1, d2)` | 8-bit command followed by two 16-bit data words. |
+| `writeC8D16D16Split(c, d1, d2)` | Same but each 16-bit word is split into two separate `write()` calls (needed on some slower buses). |
+
+```cpp
+bus->beginWrite();
+bus->writeC8D16D16(0x2A, 0, 239); // Column Address Set: start=0, end=239
+bus->writeC8D16D16(0x2B, 0, 319); // Row Address Set: start=0, end=319
+bus->writeCommand(0x2C);           // Memory Write
+bus->endWrite();
+```
+
+---
+
+## Standalone send methods
+
+These methods handle their own `beginWrite()` / `endWrite()` wrapping, making them convenient for one-off command sequences during initialization.
+
+### sendCommand()
+
+Sends a single 8-bit command in its own transaction.
+
+<ParamField path="c" type="uint8_t" required>Command byte.</ParamField>
+
+```cpp
+bus->sendCommand(0x01); // Software Reset — no transaction management needed
+```
+
+### sendCommand16()
+
+Sends a single 16-bit command in its own transaction.
+
+<ParamField path="c" type="uint16_t" required>16-bit command value.</ParamField>
+
+### sendData()
+
+Sends a single 8-bit data byte in its own transaction.
+
+<ParamField path="d" type="uint8_t" required>Data byte.</ParamField>
+
+### sendData16()
+
+Sends a single 16-bit data word in its own transaction.
+
+<ParamField path="d" type="uint16_t" required>Data word.</ParamField>
+
+---
+
+## Batch operation API
+
+### batchOperation()
+
+Executes a compact sequence of bus operations from a byte array. This is how display drivers describe their initialization sequences — a single `batchOperation()` call can reset the controller, configure color mode, set orientation, and enable the display.
+
+<ParamField path="operations" type="const uint8_t*" required>
+  Pointer to an operation byte array. Each entry is an opcode followed by its operand bytes.
+</ParamField>
+<ParamField path="len" type="size_t" required>Total length of the operations array in bytes.</ParamField>
+
+The operation opcodes are defined in the `spi_operation_type_t` enum:
+
+| Opcode | Value | Description |
+|---|---|---|
+| `BEGIN_WRITE` | 0 | Opens a write transaction. |
+| `WRITE_COMMAND_8` | 1 | Sends 1-byte command. |
+| `WRITE_COMMAND_16` | 2 | Sends 2-byte command. |
+| `WRITE_COMMAND_BYTES` | 3 | Sends N-byte command; next byte is count. |
+| `WRITE_DATA_8` | 4 | Sends 1 data byte. |
+| `WRITE_DATA_16` | 5 | Sends 2 data bytes. |
+| `WRITE_BYTES` | 6 | Sends N data bytes; next byte is count. |
+| `WRITE_C8_D8` | 7 | Sends 8-bit command + 8-bit data. |
+| `WRITE_C8_D16` | 8 | Sends 8-bit command + 16-bit data. |
+| `WRITE_C8_BYTES` | 9 | Sends 8-bit command + N bytes. |
+| `WRITE_C16_D16` | 10 | Sends 16-bit command + 16-bit data. |
+| `END_WRITE` | 11 | Closes a write transaction. |
+| `DELAY` | 12 | Calls `delay(ms)`; next byte is milliseconds. |
+
+```cpp
+// Typical display init sequence stored in PROGMEM
+static const uint8_t initSequence[] PROGMEM = {
+  BEGIN_WRITE,
+  WRITE_COMMAND_8, 0x01,   // Software Reset
+  END_WRITE,
+  DELAY, 150,              // Wait 150 ms
+  BEGIN_WRITE,
+  WRITE_C8_D8, 0x36, 0x00, // Memory Access Control
+  WRITE_C8_D8, 0x3A, 0x55, // Pixel Format: 16-bit
+  END_WRITE,
+};
+
+bus->batchOperation(initSequence, sizeof(initSequence));
+```
+
+---
+
+## Advanced methods
+
+These methods are available on non-AVR platforms (`!LITTLE_FOOT_PRINT`).
+
+| Method | Description |
+|---|---|
+| `writePattern(data, len, repeat)` | Sends a `len`-byte pattern `repeat` times. |
+| `writeIndexedPixels(data, idx, len)` | Sends `len` pixels by looking up each byte in a `uint16_t` palette array. |
+| `writeIndexedPixelsDouble(data, idx, len)` | Same but writes each pixel twice (for 2× vertical scaling). |
+| `writeYCbCrPixels(y, cb, cr, w, h)` | Converts YCbCr 4:2:0 image data to RGB565 and writes directly to the bus. |
+| `write16bitBeRGBBitmapR1(bitmap, w, h)` | Writes a big-endian RGB565 bitmap rotated 90° clockwise. |
+
+---
+
+## Concrete bus subclasses
+
+You construct one of these classes and pass it to your display driver. The display driver calls `begin()` and all subsequent write methods on your behalf.
+
+<Columns cols={2}>
+  <Card title="Arduino_HWSPI" icon="microchip">
+    Hardware SPI using the Arduino SPI library. The most portable option.
+  </Card>
+  <Card title="Arduino_ESP32SPI" icon="bolt">
+    ESP32-optimized SPI with DMA support via the IDF SPI master driver.
+  </Card>
+  <Card title="Arduino_8080" icon="table-columns">
+    8-bit parallel (Intel 8080) bus using GPIO or fast PINIO.
+  </Card>
+  <Card title="Arduino_ESP32RGBPanel" icon="display">
+    ESP32-S3 RGB parallel LCD interface with DMA frame buffer.
+  </Card>
+</Columns>
+
+```cpp
+// Typical SPI setup on ESP32
+Arduino_DataBus *bus = new Arduino_ESP32SPI(
+  TFT_DC,   // Data/Command pin
+  TFT_CS,   // Chip Select pin
+  TFT_SCK,  // Clock pin
+  TFT_MOSI, // MOSI pin
+  TFT_MISO  // MISO pin (optional)
+);
+
+Arduino_GFX *gfx = new Arduino_ST7789(bus, TFT_RST);
+gfx->begin();
+```

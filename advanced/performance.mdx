@@ -1,0 +1,118 @@
+---
+title: "Performance tuning and optimization for Arduino GFX"
+description: "Understand why Arduino GFX is fast, compare benchmarks against other libraries, and choose the right bus, canvas, and transaction API for your hardware."
+---
+
+Arduino GFX is not built around raw speed as its primary goal, but the library is designed so displays look smooth and feel responsive. Two architectural decisions account for most of its performance advantage: it never issues read operations to the display, and each data bus type has its own hand-tuned implementation instead of sharing a generic layer.
+
+## Why Arduino GFX runs fast
+
+- **No read operations.** Not all display controllers expose a read-back API, and reads are slow over SPI. Arduino GFX skips all read operations entirely, reducing both code size and transaction overhead.
+- **Tailor-made data bus classes.** Each bus type (HWSPI, ESP32SPI, parallel, RGB panel) has its own class optimized for that platform. There is no generic adapter between the drawing layer and the wire.
+
+## Benchmark comparison
+
+The following figures compare Arduino GFX against three other popular Arduino display libraries on identical hardware. Lower milliseconds is faster.
+
+**Test environment**
+
+- Arduino IDE 1.8.15
+- arduino-esp32 1.0.6
+- Dev board: TTGO T8 v1.8
+- Display: ILI9341 (320×240)
+- Interface: SPI at 40 MHz
+- PSRAM: disabled
+
+| Benchmark            | Adafruit_GFX | Arduino_GFX | LovyanGFX  | TFT_eSPI   |
+| -------------------- | -----------: | ----------: | ---------: | ---------: |
+| Screen fill          |      195,782 |     160,094 |    154,341 |    155,938 |
+| Text                 |       97,662 |      18,960 |     22,473 |     21,752 |
+| Pixels               |    1,365,211 |     903,549 |    867,702 |    775,781 |
+| Lines                |    1,062,311 |     412,026 |    269,060 |    264,950 |
+| Horiz/vert lines     |       17,637 |      14,197 |     13,692 |     13,833 |
+| Rectangles-filled    |      406,817 |     332,696 |    320,761 |    323,908 |
+| Rectangles           |       11,641 |       9,254 |      8,545 |      8,714 |
+| Triangles-filled     |      150,941 |     118,010 |    105,661 |    109,675 |
+| Triangles            |       58,843 |      23,570 |     15,884 |     16,277 |
+| Circles-filled       |       76,739 |      52,170 |     42,787 |     45,827 |
+| Circles              |      118,125 |      40,955 |     25,959 |     25,269 |
+| Arcs-filled          |          N/A |      33,381 |     21,546 |        N/A |
+| Arcs                 |          N/A |      66,054 |     47,901 |        N/A |
+| Rounded rects-filled |      408,534 |     338,136 |    318,882 |    323,189 |
+| Rounded rects        |       43,185 |      21,562 |     13,089 |     15,371 |
+
+Arduino GFX achieves the largest speed improvement over Adafruit_GFX on text rendering (5× faster) and on lines and triangles (2–4× faster).
+
+## Choosing a data bus
+
+The data bus is the single biggest factor in throughput. Match the bus to your display and MCU.
+
+<CardGroup cols={2}>
+  <Card title="Hardware SPI" icon="bolt">
+    Use `Arduino_HWSPI` or `Arduino_ESP32SPI` for small displays (up to ~2.4"). Hardware SPI on ESP32 runs at up to 80 MHz. Push the SPI frequency as high as your display's datasheet allows — 40–80 MHz is typical for ILI9341 and ST7789.
+  </Card>
+  <Card title="Software SPI" icon="microchip">
+    `Arduino_SWSPI` is the fallback for any pin assignment, but it is significantly slower than hardware SPI. Use it only when hardware SPI pins are occupied or unavailable.
+  </Card>
+  <Card title="8-bit parallel" icon="table-columns">
+    For displays larger than ~3 inches, use 8-bit parallel (`Arduino_ESP32PAR8`, `Arduino_RPiPicoPAR8`, etc.). Parallel interfaces send 8 bits per clock cycle instead of 1, which is necessary to refresh a full screen at acceptable frame rates.
+  </Card>
+  <Card title="16-bit parallel" icon="layer-group">
+    The widest bus available. `Arduino_ESP32PAR16` and `Arduino_RPiPicoPAR16` double the data width again. Use this for large, high-resolution panels (4–8 inches) where 8-bit parallel still produces noticeable lag.
+  </Card>
+</CardGroup>
+
+<Note>
+  `ESP32LCD8`, `ESP32LCD16`, and `ESP32RGBPanel` are only supported by arduino-esp32 v2.x. These classes are not available in arduino-esp32 v3.0 and later. Use the `ESP32PAR8` / `ESP32PAR16` equivalents on v3.0+.
+</Note>
+
+## SPI frequency
+
+Higher SPI frequency directly reduces the time it takes to push pixels to the display. When you call `gfx->begin()`, pass the desired frequency in Hz:
+
+```cpp
+gfx->begin(80000000UL); // 80 MHz
+```
+
+If no argument is given, the library uses a safe default. Experiment with increasing the frequency — many ILI9341 panels tolerate 80 MHz even though their datasheet specifies 40 MHz. If you see pixel corruption, reduce the frequency.
+
+## Write transaction batching
+
+Wrapping multiple draw calls in a `startWrite()` / `endWrite()` block keeps the CS line asserted and avoids the per-call overhead of SPI transaction setup:
+
+```cpp
+gfx->startWrite();
+gfx->writePixel(10, 10, RGB565_RED);
+gfx->writePixel(11, 10, RGB565_RED);
+gfx->writePixel(12, 10, RGB565_RED);
+gfx->writeFillRect(20, 20, 100, 50, RGB565_BLUE);
+gfx->endWrite();
+```
+
+The `drawXxx` methods call `startWrite()` and `endWrite()` internally, so nesting them is safe. Use the `writeXxx` variants (no internal transaction guards) inside your own `startWrite()` / `endWrite()` block for maximum throughput.
+
+## Canvas as a performance tool
+
+Drawing into a canvas framebuffer and calling `flush()` once per frame is often faster end-to-end than issuing many small SPI transactions directly to the display. The framebuffer absorbs all draw calls at RAM speed, and the single `flush()` transfer is a contiguous DMA-friendly write.
+
+| Canvas type              | Memory (320×240) | Use case |
+| ------------------------ | ---------------: | -------- |
+| `Arduino_Canvas`         | ~150 KB          | Full color, maximum fidelity |
+| `Arduino_Canvas_Indexed` | ~75 KB           | Up to 256 colors, half RAM |
+| `Arduino_Canvas_3bit`    | ~19 KB           | 8 colors, RAM-constrained MCUs |
+| `Arduino_Canvas_Mono`    | ~9.4 KB          | Monochrome OLED displays |
+
+When using a canvas, smaller framebuffers also mean shorter `flush()` times. If you only need to update a portion of the screen, use `output_x` / `output_y` offsets to position a smaller canvas over the active region.
+
+## Supported interfaces at a glance
+
+```
+8-bit hardware SPI   — HWSPI, ESP8266SPI, mbedSPI, NRFXSPI, RPiPicoSPI
+8/9-bit hardware SPI — ESP32SPI
+8/9-bit software SPI — SWSPI
+8-bit parallel       — SWPAR8, AVRPAR8, ESP32PAR8, ESP32S2PAR8, RPiPicoPAR8, RTLPAR8, STM32PAR8
+16-bit parallel      — ESP32PAR16, ESP32S2PAR16, RPiPicoPAR16
+RGB565+SPI           — ESP32RGBPanel
+```
+
+Larger displays almost always need parallel interfaces. SPI at 80 MHz can push roughly 12 MB/s, while 8-bit parallel at the same clock rate pushes ~96 MB/s.

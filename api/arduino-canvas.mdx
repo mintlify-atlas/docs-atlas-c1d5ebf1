@@ -1,0 +1,355 @@
+---
+title: 'Canvas classes — off-screen buffer API reference'
+description: 'Reference for all four Arduino GFX canvas classes: Canvas (16-bit), Canvas_3bit, Canvas_Indexed, and Canvas_Mono — constructors, flush, and buffer access.'
+---
+
+The canvas classes provide off-screen rendering buffers. Instead of writing pixels directly to the hardware display, all draw calls go into a RAM buffer. When you call `flush()`, the complete frame is pushed to the output display in one transfer — eliminating flicker and allowing compositing effects.
+
+All four canvas classes extend `Arduino_GFX`, so every drawing method (`fillRect`, `drawLine`, `print`, etc.) is available. The classes differ only in how many bits they use per pixel, which determines both color depth and RAM consumption.
+
+<Note>Canvas classes are not available on AVR and other `LITTLE_FOOT_PRINT` platforms due to RAM constraints. They require a processor with enough heap for the pixel buffer.</Note>
+
+---
+
+## Choosing a canvas type
+
+<Columns cols={2}>
+  <Card title="Arduino_Canvas" icon="palette">
+    16-bit RGB565. Full 65,536 colors. 2 bytes per pixel. Best when color accuracy matters and RAM is available.
+  </Card>
+  <Card title="Arduino_Canvas_3bit" icon="droplet">
+    3-bit RGB. Only 8 colors. 3 bits per pixel (packed, ~1/4 RAM of 16-bit). For extremely memory-constrained cases.
+  </Card>
+  <Card title="Arduino_Canvas_Indexed" icon="list">
+    8-bit indexed with a 256-entry RGB565 palette. 1 byte per pixel (half the RAM of 16-bit). Good for sprite and game graphics.
+  </Card>
+  <Card title="Arduino_Canvas_Mono" icon="circle-half-stroke">
+    1-bit monochrome. 1 bit per pixel (1/16 of 16-bit). Ideal for e-paper, OLED, and LCD panels with no color.
+  </Card>
+</Columns>
+
+---
+
+## Arduino_Canvas
+
+`Arduino_Canvas` is the full-featured 16-bit off-screen buffer. It stores one `uint16_t` per pixel in RGB565 format.
+
+**Memory usage:** `width × height × 2` bytes. A 240×320 canvas requires 150 KB — ensure your platform has enough heap.
+
+### Constructor
+
+```cpp
+Arduino_Canvas(
+  int16_t w,
+  int16_t h,
+  Arduino_G *output,
+  int16_t output_x = 0,
+  int16_t output_y = 0,
+  uint8_t rotation = 0
+)
+```
+
+<ParamField path="w" type="int16_t" required>
+  Canvas width in pixels.
+</ParamField>
+<ParamField path="h" type="int16_t" required>
+  Canvas height in pixels.
+</ParamField>
+<ParamField path="output" type="Arduino_G*" required>
+  Pointer to the output display or another canvas. The canvas calls `draw16bitRGBBitmap()` on this object during `flush()`.
+</ParamField>
+<ParamField path="output_x" type="int16_t" default="0">
+  X offset on the output display where the canvas is placed.
+</ParamField>
+<ParamField path="output_y" type="int16_t" default="0">
+  Y offset on the output display where the canvas is placed.
+</ParamField>
+<ParamField path="rotation" type="uint8_t" default="0">
+  Canvas rotation (0–3), applied independently from the output display rotation.
+</ParamField>
+
+### begin()
+
+Allocates the pixel buffer and initializes the output display. Must be called before any drawing.
+
+<ParamField path="speed" type="int32_t" default="GFX_NOT_DEFINED">
+  Bus speed passed through to the output display's `begin()`.
+</ParamField>
+
+**Returns** `bool` — `false` if heap allocation fails.
+
+### flush()
+
+Copies the entire canvas buffer to the output display at the configured offset.
+
+<ParamField path="force_flush" type="bool" default="false">
+  When `true`, forces a full transfer even if the driver believes nothing has changed.
+</ParamField>
+
+### getFramebuffer()
+
+Returns a pointer to the raw pixel buffer for direct manipulation.
+
+**Returns** `uint16_t*` — pointer to the `width × height` array of RGB565 pixels, row-major.
+
+```cpp
+uint16_t *fb = canvas->getFramebuffer();
+// Direct buffer write (no bounds checking)
+fb[y * width + x] = RGB565_RED;
+```
+
+### Full example
+
+```cpp
+#include <Arduino_GFX_Library.h>
+
+Arduino_DataBus *bus = new Arduino_ESP32SPI(TFT_DC, TFT_CS, TFT_SCK, TFT_MOSI);
+Arduino_GFX *display = new Arduino_ST7789(bus, TFT_RST, 0, false, 240, 320);
+
+// 240×320 canvas positioned at the top-left of the display
+Arduino_Canvas *canvas = new Arduino_Canvas(240, 320, display);
+
+void setup() {
+  canvas->begin();
+  canvas->fillScreen(RGB565_BLACK);
+  canvas->fillCircle(120, 160, 60, RGB565_RED);
+  canvas->flush(); // push frame to display
+}
+
+void loop() {
+  // Draw to canvas without display flicker
+  canvas->fillScreen(RGB565_BLACK);
+  canvas->setCursor(10, 10);
+  canvas->print(millis());
+  canvas->flush();
+}
+```
+
+### flushQuad()
+
+An optimized flush variant that transfers the canvas in four quadrants, reducing the peak memory required for the row transfer buffer.
+
+### shade()
+
+Applies a bit-mask to every pixel in a rectangular region — useful for dimming or color channel effects without a full redraw.
+
+<ParamField path="x" type="int16_t" required>Region left X.</ParamField>
+<ParamField path="y" type="int16_t" required>Region top Y.</ParamField>
+<ParamField path="w" type="int16_t" required>Region width.</ParamField>
+<ParamField path="h" type="int16_t" required>Region height.</ParamField>
+<ParamField path="shade_mask" type="uint16_t" required>
+  16-bit AND mask applied to each RGB565 pixel. For example, `0xF7DE` dims all channels by ~50%.
+</ParamField>
+
+---
+
+## Arduino_Canvas_3bit
+
+`Arduino_Canvas_3bit` stores 3 bits per pixel, encoding 8 colors using the 3 MSBs of the R, G, and B channels. Pixels are tightly packed — 8 pixels fit in 3 bytes.
+
+**Memory usage:** `(width × height × 3) / 8` bytes, rounded up. A 240×320 canvas requires ~28 KB.
+
+### Constructor
+
+```cpp
+Arduino_Canvas_3bit(
+  int16_t w,
+  int16_t h,
+  Arduino_G *output,
+  int16_t output_x = 0,
+  int16_t output_y = 0
+)
+```
+
+<ParamField path="w" type="int16_t" required>Canvas width in pixels.</ParamField>
+<ParamField path="h" type="int16_t" required>Canvas height in pixels.</ParamField>
+<ParamField path="output" type="Arduino_G*" required>Pointer to the output display.</ParamField>
+<ParamField path="output_x" type="int16_t" default="0">X offset on the output display.</ParamField>
+<ParamField path="output_y" type="int16_t" default="0">Y offset on the output display.</ParamField>
+
+### begin() / flush() / getFramebuffer()
+
+Same behavior as `Arduino_Canvas`. `getFramebuffer()` returns `uint8_t*` pointing to the packed 3-bit buffer.
+
+### Color encoding
+
+When you call any draw method with a full RGB565 color, the driver extracts only the 3 MSBs of each channel, producing 8 distinct palette entries:
+
+| Binary | Color |
+|---|---|
+| `000` | Black |
+| `001` | Blue |
+| `010` | Green |
+| `011` | Cyan |
+| `100` | Red |
+| `101` | Magenta |
+| `110` | Yellow |
+| `111` | White |
+
+```cpp
+Arduino_Canvas_3bit *canvas = new Arduino_Canvas_3bit(240, 320, display);
+canvas->begin();
+canvas->fillScreen(RGB565_BLACK);
+canvas->fillRect(10, 10, 50, 50, RGB565_RED);   // stored as color 4 (100b)
+canvas->fillRect(70, 10, 50, 50, RGB565_GREEN);  // stored as color 2 (010b)
+canvas->flush();
+```
+
+<Warning>Only 8 colors are available. Any RGB565 value that doesn't map to one of these 8 entries will be rounded to the nearest representable color.</Warning>
+
+---
+
+## Arduino_Canvas_Indexed
+
+`Arduino_Canvas_Indexed` uses 1 byte per pixel as an index into a 256-entry RGB565 palette. This gives up to 256 simultaneous colors from the full 65,536-color space, at half the memory cost of a 16-bit canvas.
+
+**Memory usage:** `width × height` bytes for the pixel buffer, plus 512 bytes for the 256-entry `uint16_t` color palette.
+
+### Constructor
+
+```cpp
+Arduino_Canvas_Indexed(
+  int16_t w,
+  int16_t h,
+  Arduino_G *output,
+  int16_t output_x = 0,
+  int16_t output_y = 0,
+  uint8_t rotation = 0,
+  uint8_t mask_level = 0
+)
+```
+
+<ParamField path="w" type="int16_t" required>Canvas width in pixels.</ParamField>
+<ParamField path="h" type="int16_t" required>Canvas height in pixels.</ParamField>
+<ParamField path="output" type="Arduino_G*" required>Pointer to the output display.</ParamField>
+<ParamField path="output_x" type="int16_t" default="0">X offset on the output display.</ParamField>
+<ParamField path="output_y" type="int16_t" default="0">Y offset on the output display.</ParamField>
+<ParamField path="rotation" type="uint8_t" default="0">Canvas rotation (0–3).</ParamField>
+<ParamField path="mask_level" type="uint8_t" default="0">
+  Initial color quantization level. Higher values reduce the number of unique colors the palette can hold, which prevents palette exhaustion at the cost of color accuracy. See `raise_mask_level()`.
+</ParamField>
+
+### begin() / flush()
+
+Same behavior as `Arduino_Canvas`.
+
+### Palette and index API
+
+**`getFramebuffer()`** — returns `uint8_t*`, the pixel index buffer (one byte per pixel).
+
+**`getColorIndex()`** — returns `uint16_t*`, the 256-entry RGB565 palette array.
+
+**`setDirectUseColorIndex(bool)`** — when `true`, draw calls treat the lower 8 bits of the color argument as a direct palette index rather than an RGB565 value. Useful when you control the palette manually.
+
+**`get_color_index(color)`** — looks up the palette index for an RGB565 color, adding it if not already present.
+
+<ParamField path="color" type="uint16_t" required>RGB565 color to look up.</ParamField>
+
+**Returns** `uint8_t` — the palette index (0–255).
+
+**`get_index_color(idx)`** — returns the RGB565 color stored at a given palette index.
+
+<ParamField path="idx" type="uint8_t" required>Palette index to read.</ParamField>
+
+**Returns** `uint16_t` — RGB565 color.
+
+**`raise_mask_level()`** — increases the color quantization level by one step. Call this when the palette is full (all 256 entries used) and you need to add more colors. It reduces color precision so that similar colors hash to the same palette entry, freeing space.
+
+The three available mask levels quantize to 65,536 colors (full), 4,096 colors (12-bit), and 128 colors (7-bit).
+
+```cpp
+Arduino_Canvas_Indexed *canvas = new Arduino_Canvas_Indexed(240, 320, display);
+canvas->begin();
+
+// Draw with automatic palette management
+canvas->fillScreen(RGB565_BLACK);
+canvas->fillCircle(120, 160, 80, RGB565_CORNFLOWERBLUE);
+canvas->fillRect(50, 200, 140, 30, RGB565_GOLD);
+canvas->flush();
+
+// Direct palette access
+uint16_t *palette = canvas->getColorIndex();
+palette[0] = RGB565_RED;   // reassign index 0
+palette[1] = RGB565_GREEN;
+canvas->setDirectUseColorIndex(true);
+canvas->drawPixel(10, 10, 0); // draws using palette[0] = RED
+canvas->setDirectUseColorIndex(false);
+```
+
+---
+
+## Arduino_Canvas_Mono
+
+`Arduino_Canvas_Mono` stores 1 bit per pixel — a pixel is either on (`0xFFFF`, white) or off (`0x0000`, black). It is intended for monochrome displays such as e-paper panels and SSD1306-style OLEDs.
+
+**Memory usage:** `(width × height) / 8` bytes, rounded up. A 128×64 OLED canvas needs only 1 KB.
+
+### Constructor
+
+```cpp
+Arduino_Canvas_Mono(
+  int16_t w,
+  int16_t h,
+  Arduino_G *output,
+  int16_t output_x = 0,
+  int16_t output_y = 0,
+  bool verticalByte = false
+)
+```
+
+<ParamField path="w" type="int16_t" required>Canvas width in pixels.</ParamField>
+<ParamField path="h" type="int16_t" required>Canvas height in pixels.</ParamField>
+<ParamField path="output" type="Arduino_G*" required>Pointer to the output display.</ParamField>
+<ParamField path="output_x" type="int16_t" default="0">X offset on the output display.</ParamField>
+<ParamField path="output_y" type="int16_t" default="0">Y offset on the output display.</ParamField>
+<ParamField path="verticalByte" type="bool" default="false">
+  When `false` (default), bits are packed horizontally — bit 7 of the first byte is pixel (0,0), bit 6 is (1,0), etc. When `true`, bits are packed vertically — bit 0 of the first byte is (0,0), bit 1 is (0,1), etc. Vertical packing matches the native memory layout of SSD1306 and similar OLED controllers.
+</ParamField>
+
+### begin() / flush() / getFramebuffer()
+
+Same behavior as other canvas classes. `getFramebuffer()` returns `uint8_t*` pointing to the packed 1-bit buffer.
+
+### Color mapping
+
+Any RGB565 color value other than `0x0000` (black) is treated as "on" (white/lit). Draw calls are mapped as:
+
+- Any non-black color → pixel set (1)
+- Black (`0x0000`) → pixel cleared (0)
+
+```cpp
+// 128×64 OLED with horizontal byte packing
+Arduino_Canvas_Mono *canvas = new Arduino_Canvas_Mono(128, 64, display);
+canvas->begin();
+
+canvas->fillScreen(RGB565_BLACK);       // clear buffer
+canvas->drawRect(0, 0, 128, 64, RGB565_WHITE);  // border
+canvas->setCursor(10, 20);
+canvas->setTextColor(RGB565_WHITE);
+canvas->print("Hello, OLED!");
+canvas->flush();
+```
+
+```cpp
+// SSD1306 with vertical byte layout (matches controller native format)
+Arduino_Canvas_Mono *canvas = new Arduino_Canvas_Mono(128, 64, display,
+                                                       0, 0,
+                                                       true /* verticalByte */);
+canvas->begin();
+canvas->fillScreen(RGB565_BLACK);
+canvas->fillCircle(64, 32, 30, RGB565_WHITE);
+canvas->flush();
+```
+
+---
+
+## Memory comparison
+
+The following table compares buffer sizes for a 240×320 canvas:
+
+| Class | Bits/pixel | Buffer size | Simultaneous colors |
+|---|---|---|---|
+| `Arduino_Canvas` | 16 | 150,000 bytes | 65,536 |
+| `Arduino_Canvas_Indexed` | 8 | 75,000 bytes + 512 byte palette | up to 256 |
+| `Arduino_Canvas_3bit` | 3 | ~28,125 bytes | 8 |
+| `Arduino_Canvas_Mono` | 1 | ~9,375 bytes | 2 |

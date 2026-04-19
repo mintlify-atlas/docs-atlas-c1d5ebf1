@@ -1,0 +1,284 @@
+---
+title: 'Drawing primitives and shapes with Arduino GFX'
+description: 'Draw pixels, lines, rectangles, circles, triangles, rounded rects, arcs, and ellipses using the Arduino GFX drawing API and RGB565 colors.'
+keywords: ['Arduino GFX', 'drawing', 'shapes', 'primitives', 'RGB565', 'fillScreen', 'drawRect', 'drawCircle']
+---
+
+Arduino GFX provides a comprehensive set of drawing primitives that work across all supported displays. Every shape method accepts an RGB565 color value, which you can create with `color565()` or by using one of the many built-in `RGB565_*` constants. Methods that begin with `write` skip bounds checking and should be called between `startWrite()`/`endWrite()` for best performance; the `draw`/`fill` variants handle everything automatically.
+
+## Colors and the RGB565 format
+
+All color arguments in Arduino GFX are 16-bit RGB565 values. You can produce a color in three ways:
+
+**`color565(r, g, b)`** — convert 8-bit RGB components at runtime:
+```cpp
+uint16_t orange = gfx->color565(255, 165, 0);
+gfx->fillScreen(orange);
+```
+
+**`RGB565(r, g, b)` macro** — compute the value at compile time:
+```cpp
+uint16_t myBlue = RGB565(0, 0, 255);
+```
+
+**Named constants** — more than 140 CSS color-name constants are defined directly in `Arduino_GFX.h`, for example:
+
+```cpp
+gfx->fillScreen(RGB565_BLACK);
+gfx->drawRect(10, 10, 100, 50, RGB565_CORNFLOWERBLUE);
+gfx->fillCircle(120, 120, 30, RGB565_TOMATO);
+```
+
+## fillScreen
+
+Clear the entire display or flood-fill it with a single color.
+
+```cpp
+void fillScreen(uint16_t color);
+```
+
+```cpp
+gfx->fillScreen(RGB565_BLACK);  // clear to black
+gfx->fillScreen(RGB565_WHITE);  // white background
+```
+
+## Pixels
+
+`drawPixel` is the lowest-level primitive. Every other shape is ultimately built on top of it.
+
+```cpp
+void drawPixel(int16_t x, int16_t y, uint16_t color);
+```
+
+```cpp
+// draw a single red pixel at (10, 20)
+gfx->drawPixel(10, 20, RGB565_RED);
+
+// draw a pixel using a runtime color
+gfx->drawPixel(x, y, gfx->color565(x << 3, y << 3, x * y));
+```
+
+## Lines
+
+<CodeGroup>
+
+```cpp drawLine
+// arbitrary line between two points
+void drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color);
+
+gfx->drawLine(0, 0, gfx->width() - 1, gfx->height() - 1, RGB565_BLUE);
+```
+
+```cpp drawFastHLine / drawFastVLine
+// optimised horizontal line
+void drawFastHLine(int16_t x, int16_t y, int16_t w, uint16_t color);
+
+// optimised vertical line
+void drawFastVLine(int16_t x, int16_t y, int16_t h, uint16_t color);
+
+// draw a grid of horizontal and vertical lines
+for (int y = 0; y < gfx->height(); y += 5) {
+  gfx->drawFastHLine(0, y, gfx->width(), RGB565_RED);
+}
+for (int x = 0; x < gfx->width(); x += 5) {
+  gfx->drawFastVLine(x, 0, gfx->height(), RGB565_BLUE);
+}
+```
+
+</CodeGroup>
+
+## Rectangles
+
+<CodeGroup>
+
+```cpp drawRect
+// outline only
+void drawRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color);
+
+gfx->drawRect(10, 10, 100, 60, RGB565_LIME);
+```
+
+```cpp fillRect
+// solid filled rectangle
+void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color);
+
+gfx->fillRect(cx - i2, cy - i2, i, i, gfx->color565(i, i, 0));
+```
+
+```cpp writeFillRect
+// filled rectangle — must be called between startWrite()/endWrite()
+void writeFillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color);
+
+gfx->startWrite();
+gfx->writeFillRect(20, 20, 80, 40, RGB565_CYAN);
+gfx->endWrite();
+```
+
+</CodeGroup>
+
+## Circles
+
+```cpp
+void drawCircle(int16_t x0, int16_t y0, int16_t r, uint16_t color);
+void fillCircle(int16_t x0, int16_t y0, int16_t r, uint16_t color);
+```
+
+```cpp
+int16_t cx = gfx->width() / 2;
+int16_t cy = gfx->height() / 2;
+
+gfx->drawCircle(cx, cy, 50, RGB565_WHITE);    // outline
+gfx->fillCircle(cx, cy, 30, RGB565_MAGENTA);  // filled
+```
+
+## Triangles
+
+```cpp
+void drawTriangle(int16_t x0, int16_t y0,
+                  int16_t x1, int16_t y1,
+                  int16_t x2, int16_t y2,
+                  uint16_t color);
+
+void fillTriangle(int16_t x0, int16_t y0,
+                  int16_t x1, int16_t y1,
+                  int16_t x2, int16_t y2,
+                  uint16_t color);
+```
+
+<CodeGroup>
+
+```cpp drawTriangle
+// outline triangle — three vertices
+gfx->drawTriangle(
+    cx,      cy - i,   // peak
+    cx - i,  cy + i,   // bottom left
+    cx + i,  cy + i,   // bottom right
+    gfx->color565(0, 0, i));
+```
+
+```cpp fillTriangle
+// solid filled triangle
+gfx->fillTriangle(
+    cx,      cy - i,
+    cx - i,  cy + i,
+    cx + i,  cy + i,
+    gfx->color565(0, i, i));
+```
+
+</CodeGroup>
+
+## Rounded rectangles
+
+```cpp
+void drawRoundRect(int16_t x0, int16_t y0, int16_t w, int16_t h,
+                   int16_t radius, uint16_t color);
+
+void fillRoundRect(int16_t x0, int16_t y0, int16_t w, int16_t h,
+                   int16_t radius, uint16_t color);
+```
+
+```cpp
+int16_t i2 = i / 2;
+
+gfx->fillRoundRect(cx - i2, cy - i2, i, i, i / 8,
+                   gfx->color565(0, i, 0));   // filled
+
+gfx->drawRoundRect(cx - i2, cy - i2, i, i, i / 8,
+                   gfx->color565(i, 0, 0));   // outline
+```
+
+## Ellipses
+
+```cpp
+void drawEllipse(int16_t x, int16_t y, int16_t rx, int16_t ry, uint16_t color);
+void fillEllipse(int16_t x, int16_t y, int16_t rx, int16_t ry, uint16_t color);
+```
+
+`rx` is the horizontal radius and `ry` is the vertical radius.
+
+```cpp
+int16_t cx = gfx->width()  / 2;
+int16_t cy = gfx->height() / 2;
+
+gfx->fillEllipse(cx, cy, 80, 40, RGB565_CYAN);   // filled
+gfx->drawEllipse(cx, cy, 80, 40, RGB565_WHITE);  // outline
+```
+
+## Arcs
+
+`drawArc` and `fillArc` draw a ring segment between two angles. Angles are measured in degrees, clockwise from 12 o'clock (0°). `r1` is the outer radius and `r2` is the inner radius; set `r2` to `0` for a solid wedge.
+
+```cpp
+void drawArc(int16_t x, int16_t y, int16_t r1, int16_t r2,
+             float start, float end, uint16_t color);
+
+void fillArc(int16_t x, int16_t y, int16_t r1, int16_t r2,
+             float start, float end, uint16_t color);
+```
+
+```cpp
+int16_t cx = gfx->width()  / 2;
+int16_t cy = gfx->height() / 2;
+
+// filled quarter-arc ring from 0° to 90°
+gfx->fillArc(cx, cy, 60, 40, 0, 90, RGB565_RED);
+
+// outline arc ring from 180° to 360°
+gfx->drawArc(cx, cy, 60, 40, 180, 360, RGB565_WHITE);
+```
+
+<Tip>
+The PDQgraphicstest benchmark example (`File → Examples → GFX Library for Arduino → PDQgraphicstest`) exercises all shape primitives and is a good starting point for verifying your display is working correctly.
+</Tip>
+
+## Complete drawing example
+
+The following sketch draws one of each shape type on a black background.
+
+```cpp
+#include <Arduino_GFX_Library.h>
+
+Arduino_DataBus *bus = create_default_Arduino_DataBus();
+Arduino_GFX *gfx = new Arduino_ILI9341(bus, DF_GFX_RST, 0, false);
+
+void setup() {
+  gfx->begin();
+  gfx->fillScreen(RGB565_BLACK);
+
+  int16_t w  = gfx->width();
+  int16_t h  = gfx->height();
+  int16_t cx = w / 2;
+  int16_t cy = h / 2;
+
+  // single pixel
+  gfx->drawPixel(5, 5, RGB565_WHITE);
+
+  // lines
+  gfx->drawLine(0, 0, w - 1, h - 1, RGB565_BLUE);
+  gfx->drawFastHLine(0, cy, w, RGB565_DARKGREY);
+  gfx->drawFastVLine(cx, 0, h, RGB565_DARKGREY);
+
+  // rectangles
+  gfx->drawRect(10, 10, 60, 40, RGB565_LIME);
+  gfx->fillRect(80, 10, 60, 40, gfx->color565(255, 165, 0));
+
+  // rounded rectangle
+  gfx->fillRoundRect(10, 60, 60, 40, 8, RGB565_CYAN);
+
+  // circles
+  gfx->drawCircle(cx, cy, 50, RGB565_WHITE);
+  gfx->fillCircle(cx, cy, 20, RGB565_MAGENTA);
+
+  // ellipse
+  gfx->fillEllipse(cx, cy + 80, 60, 30, RGB565_YELLOW);
+
+  // triangle
+  gfx->fillTriangle(cx, cy - 90, cx - 30, cy - 50, cx + 30, cy - 50,
+                    RGB565_RED);
+
+  // arc (outer r=50, inner r=35, from 0° to 270°)
+  gfx->fillArc(cx, cy, 50, 35, 0, 270, RGB565_ORANGE);
+}
+
+void loop() {}
+```

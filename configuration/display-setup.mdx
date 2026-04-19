@@ -1,0 +1,202 @@
+---
+title: "Setting up display drivers in Arduino GFX"
+description: "Instantiate the right display driver for your panel, configure reset pin, rotation, and IPS mode, and call begin() to initialize the display."
+---
+
+Every display driver in Arduino GFX is a class that extends `Arduino_TFT` (or `Arduino_GFX` directly). You pass it a data bus pointer, a reset pin, an initial rotation, and an IPS flag. The driver sends the panel's initialization sequence and exposes the full drawing API.
+
+## Display constructor pattern
+
+All TFT display constructors follow this general form:
+
+```cpp
+Arduino_<Driver>(
+    Arduino_DataBus *bus,   // data bus instance
+    int8_t rst  = GFX_NOT_DEFINED,  // reset pin, or GFX_NOT_DEFINED if not connected
+    uint8_t r   = 0,        // rotation: 0, 1, 2, or 3
+    bool ips    = false     // true for IPS panels
+);
+```
+
+After construction, call `begin()` to initialize the display:
+
+```cpp
+if (!gfx->begin()) {
+    Serial.println("gfx->begin() failed!");
+}
+```
+
+You can pass an optional SPI clock speed to `begin()`:
+
+```cpp
+gfx->begin(40000000); // 40 MHz
+```
+
+## Rotation values
+
+| Value | Orientation |
+|-------|-------------|
+| `0`   | Portrait (default) |
+| `1`   | Landscape (90° clockwise) |
+| `2`   | Portrait upside-down (180°) |
+| `3`   | Landscape (270° clockwise) |
+
+## IPS mode
+
+IPS panels require color inversion to render correctly. Pass `true` for the `ips` parameter when using an IPS panel:
+
+```cpp
+Arduino_GFX *gfx = new Arduino_ST7789(bus, RST_PIN, 0 /* rotation */, true /* IPS */);
+```
+
+Passing the wrong value results in inverted colors on screen. If colors look wrong, toggle this flag.
+
+## Common displays
+
+<Tabs>
+  <Tab title="ILI9341">
+    A 240×320 TFT, one of the most widely used displays in hobbyist projects. Supports SPI and 8-bit/16-bit parallel interfaces.
+
+    Constructor (from `Arduino_ILI9341.h`):
+
+    ```cpp
+    Arduino_ILI9341(
+        Arduino_DataBus *bus,
+        int8_t rst            = GFX_NOT_DEFINED,
+        uint8_t r             = 0,
+        bool ips              = false,
+        int16_t w             = 240,
+        int16_t h             = 320,
+        uint8_t col_offset1   = 0,
+        uint8_t row_offset1   = 0,
+        uint8_t col_offset2   = 0,
+        uint8_t row_offset2   = 0,
+        const uint8_t *init_operations     = ili9341_type1_init_operations,
+        size_t  init_operations_len        = sizeof(ili9341_type1_init_operations)
+    );
+    ```
+
+    Minimal usage:
+
+    ```cpp
+    Arduino_DataBus *bus = new Arduino_HWSPI(16 /* DC */, 5 /* CS */);
+    Arduino_GFX *gfx = new Arduino_ILI9341(bus, 17 /* RST */);
+    ```
+  </Tab>
+  <Tab title="ST7789">
+    A 240×320 (or 240×240, 135×240) TFT. Common on TTGO T-Display, Waveshare, and many breakout boards.
+
+    Constructor (from `Arduino_ST7789.h`):
+
+    ```cpp
+    Arduino_ST7789(
+        Arduino_DataBus *bus,
+        int8_t rst            = GFX_NOT_DEFINED,
+        uint8_t r             = 0,
+        bool ips              = false,
+        int16_t w             = 240,
+        int16_t h             = 320,
+        uint8_t col_offset1   = 0,
+        uint8_t row_offset1   = 0,
+        uint8_t col_offset2   = 0,
+        uint8_t row_offset2   = 0,
+        const uint8_t *init_operations     = st7789_type1_init_operations,
+        size_t  init_operations_len        = sizeof(st7789_type1_init_operations)
+    );
+    ```
+
+    240×240 variant (common on square panels):
+
+    ```cpp
+    Arduino_GFX *gfx = new Arduino_ST7789(bus, RST_PIN, 2 /* rotation */, true /* IPS */, 240, 240);
+    ```
+
+    135×240 variant (TTGO T-Display style):
+
+    ```cpp
+    Arduino_GFX *gfx = new Arduino_ST7789(
+        bus, RST_PIN, 0, true,
+        135 /* w */, 240 /* h */,
+        52  /* col_offset1 */, 40 /* row_offset1 */,
+        53  /* col_offset2 */, 40 /* row_offset2 */
+    );
+    ```
+  </Tab>
+  <Tab title="GC9A01">
+    A 240×240 round TFT, popular for watch faces and circular UI projects.
+
+    Constructor (from `Arduino_GC9A01.h`):
+
+    ```cpp
+    Arduino_GC9A01(
+        Arduino_DataBus *bus,
+        int8_t rst          = GFX_NOT_DEFINED,
+        uint8_t r           = 0,
+        bool ips            = false,
+        int16_t w           = 240,
+        int16_t h           = 240,
+        uint8_t col_offset1 = 0,
+        uint8_t row_offset1 = 0,
+        uint8_t col_offset2 = 0,
+        uint8_t row_offset2 = 0
+    );
+    ```
+
+    Example:
+
+    ```cpp
+    Arduino_DataBus *bus = new Arduino_HWSPI(2 /* DC */, 10 /* CS */);
+    Arduino_GFX *gfx = new Arduino_GC9A01(bus, GFX_NOT_DEFINED /* RST */);
+    ```
+  </Tab>
+  <Tab title="HX8357B">
+    A 320×480 TFT that requires 9-bit SPI. Use `Arduino_ESP32SPI` on ESP32 to enable 9-bit mode.
+
+    Constructor (from `Arduino_HX8357B.h`):
+
+    ```cpp
+    Arduino_HX8357B(
+        Arduino_DataBus *bus,
+        int8_t rst = GFX_NOT_DEFINED,
+        uint8_t r  = 0,
+        bool ips   = false
+    );
+    ```
+
+    Example with ESP32 9-bit SPI:
+
+    ```cpp
+    Arduino_DataBus *bus = new Arduino_ESP32SPI(27 /* DC */, 5 /* CS */, 18 /* SCK */, 23 /* MOSI */);
+    Arduino_GFX *gfx = new Arduino_HX8357B(bus, 33 /* RST */);
+    ```
+  </Tab>
+</Tabs>
+
+## Supported displays reference
+
+| Driver class | Resolution | Notes |
+|---|---|---|
+| `Arduino_GC9A01` | 240×240 | Round TFT |
+| `Arduino_GC9107` | 128×128 | Small square TFT |
+| `Arduino_ILI9225` | 176×220 | |
+| `Arduino_ILI9341` | 240×320 | SPI or 8/16-bit parallel |
+| `Arduino_ILI9342` | 320×240 | Landscape-native |
+| `Arduino_ILI9481_18bit` | 320×480 | 18-bit color |
+| `Arduino_ILI9486` | 320×480 | SPI or 8/16-bit parallel |
+| `Arduino_ILI9488` | 320×480 | 18-bit color or 3-bit with canvas |
+| `Arduino_HX8347C` | 240×320 | |
+| `Arduino_HX8347D` | 240×320 | |
+| `Arduino_HX8357B` | 320×480 | 9-bit SPI required |
+| `Arduino_NT35310` | 320×480 | |
+| `Arduino_NT35510` | 480×800 | 8/16-bit parallel |
+| `Arduino_SSD1283A` | 130×130 | |
+| `Arduino_SSD1331` | 96×64 | OLED |
+| `Arduino_SSD1351` | 128×128 | OLED |
+| `Arduino_ST7735` | 128×160 | Various tab colors |
+| `Arduino_ST7789` | 240×320 (also 240×240, 135×240) | |
+| `Arduino_ST7796` | 320×480 | |
+| `Arduino_RGB_Display` | Varies | Used with `Arduino_ESP32RGBPanel` |
+
+<Tip>
+  If you are using a known dev kit, you can skip manual display construction entirely. Define `DISPLAY_DEV_KIT` before including the library and call `create_default_Arduino_GFX()` to get a pre-configured instance. See the [dev devices](/configuration/dev-devices) page for details.
+</Tip>

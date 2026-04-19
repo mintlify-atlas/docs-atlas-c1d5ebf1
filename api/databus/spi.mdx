@@ -1,0 +1,373 @@
+---
+title: 'SPI data bus classes: hardware, software, and quad SPI'
+description: 'Reference for all SPI data bus classes in Arduino GFX, covering hardware SPI, software SPI, ESP32-specific, ESP8266, RPi Pico, mbed, nRF, and quad SPI variants.'
+---
+
+The SPI data bus classes implement `Arduino_DataBus` and handle the low-level communication between your microcontroller and the display. You construct one of these classes and pass it to the display driver constructor. Each class is optimized for a specific platform or SPI variant.
+
+<Tabs>
+  <Tab title="Cross-platform">
+
+## Arduino_HWSPI
+
+Hardware SPI using the standard Arduino `SPIClass`. Works across most platforms that support the Arduino SPI library.
+
+```cpp
+#include <Arduino_GFX_Library.h>
+
+Arduino_HWSPI bus(
+  /* dc= */ 9,
+  /* cs= */ 10
+);
+```
+
+**Full constructor signature:**
+
+```cpp
+// Generic / most platforms
+Arduino_HWSPI(int8_t dc, int8_t cs = GFX_NOT_DEFINED, SPIClass *spi = &SPI, bool is_shared_interface = true);
+
+// ESP32 — also accepts pin overrides
+Arduino_HWSPI(int8_t dc, int8_t cs = GFX_NOT_DEFINED, int8_t sck = GFX_NOT_DEFINED, int8_t mosi = GFX_NOT_DEFINED, int8_t miso = GFX_NOT_DEFINED, SPIClass *spi = &SPI, bool is_shared_interface = true);
+```
+
+<ParamField path="dc" type="int8_t" required>
+  Data/command pin (D/C or RS). Sets the bus into command mode when LOW and data mode when HIGH.
+</ParamField>
+
+<ParamField path="cs" type="int8_t" default="GFX_NOT_DEFINED">
+  Chip select pin. Pass `GFX_NOT_DEFINED` (-1) if CS is tied LOW or managed externally.
+</ParamField>
+
+<ParamField path="sck" type="int8_t" default="GFX_NOT_DEFINED">
+  Clock pin override (ESP32 only). Uses the platform default when set to `GFX_NOT_DEFINED`.
+</ParamField>
+
+<ParamField path="mosi" type="int8_t" default="GFX_NOT_DEFINED">
+  MOSI pin override (ESP32 only).
+</ParamField>
+
+<ParamField path="miso" type="int8_t" default="GFX_NOT_DEFINED">
+  MISO pin (optional, needed only for displays that support readback).
+</ParamField>
+
+<ParamField path="spi" type="SPIClass *" default="&SPI">
+  Pointer to the `SPIClass` instance. Pass `&SPI1` or another instance if the display is on a secondary SPI bus.
+</ParamField>
+
+<ParamField path="is_shared_interface" type="bool" default="true">
+  When `true`, the bus acquires and releases the SPI lock around each transaction. Set to `false` if the display has exclusive use of the bus for better performance.
+</ParamField>
+
+---
+
+## Arduino_SWSPI
+
+Software (bit-bang) SPI. Works on any GPIO pins at the cost of throughput. Supports both 8-bit and 9-bit modes (9-bit is used by some displays that multiplex the D/C signal into the data stream).
+
+```cpp
+Arduino_SWSPI bus(
+  /* dc=   */ 9,
+  /* cs=   */ 10,
+  /* sck=  */ 18,
+  /* mosi= */ 23,
+  /* miso= */ GFX_NOT_DEFINED
+);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_SWSPI(int8_t dc, int8_t cs, int8_t sck, int8_t mosi, int8_t miso = GFX_NOT_DEFINED);
+```
+
+<ParamField path="dc" type="int8_t" required>
+  Data/command pin. Pass `GFX_NOT_DEFINED` to enable 9-bit mode where the D/C bit is prepended to each byte.
+</ParamField>
+
+<ParamField path="cs" type="int8_t" required>
+  Chip select pin.
+</ParamField>
+
+<ParamField path="sck" type="int8_t" required>
+  Clock pin.
+</ParamField>
+
+<ParamField path="mosi" type="int8_t" required>
+  MOSI (data out) pin.
+</ParamField>
+
+<ParamField path="miso" type="int8_t" default="GFX_NOT_DEFINED">
+  MISO (data in) pin. Pass `GFX_NOT_DEFINED` for write-only operation.
+</ParamField>
+
+  </Tab>
+  <Tab title="ESP32">
+
+## Arduino_ESP32SPI
+
+Optimized ESP32 SPI driver that accesses the SPI peripheral registers directly, bypassing the Arduino SPI abstraction layer. Supports 9-bit transfers natively, which some display controllers require for 3-wire SPI (DC signal embedded in data).
+
+Supports all ESP32 variants: ESP32, ESP32-S2, ESP32-S3, ESP32-C2/C3/C6, ESP32-H2, ESP32-P4, ESP32-C5.
+
+```cpp
+Arduino_ESP32SPI bus(
+  /* dc=      */ 2,
+  /* cs=      */ 15,
+  /* sck=     */ 14,
+  /* mosi=    */ 13,
+  /* miso=    */ 12,
+  /* spi_num= */ HSPI  // or VSPI / FSPI
+);
+```
+
+**Constructor signature:**
+
+```cpp
+// ESP32 (original)
+Arduino_ESP32SPI(int8_t dc = GFX_NOT_DEFINED, int8_t cs = GFX_NOT_DEFINED,
+                 int8_t sck = GFX_NOT_DEFINED, int8_t mosi = GFX_NOT_DEFINED,
+                 int8_t miso = GFX_NOT_DEFINED, uint8_t spi_num = VSPI,
+                 bool is_shared_interface = true);
+
+// All other ESP32 variants
+Arduino_ESP32SPI(int8_t dc = GFX_NOT_DEFINED, int8_t cs = GFX_NOT_DEFINED,
+                 int8_t sck = GFX_NOT_DEFINED, int8_t mosi = GFX_NOT_DEFINED,
+                 int8_t miso = GFX_NOT_DEFINED, uint8_t spi_num = FSPI,
+                 bool is_shared_interface = true);
+```
+
+<ParamField path="dc" type="int8_t" default="GFX_NOT_DEFINED">
+  Data/command pin. Pass `GFX_NOT_DEFINED` to use 9-bit mode.
+</ParamField>
+
+<ParamField path="cs" type="int8_t" default="GFX_NOT_DEFINED">
+  Chip select pin.
+</ParamField>
+
+<ParamField path="sck" type="int8_t" default="GFX_NOT_DEFINED">
+  Clock pin. Uses the default SPI pins when `GFX_NOT_DEFINED`.
+</ParamField>
+
+<ParamField path="mosi" type="int8_t" default="GFX_NOT_DEFINED">
+  MOSI pin.
+</ParamField>
+
+<ParamField path="miso" type="int8_t" default="GFX_NOT_DEFINED">
+  MISO pin.
+</ParamField>
+
+<ParamField path="spi_num" type="uint8_t" default="VSPI / FSPI">
+  SPI peripheral number. Use `VSPI` (ESP32) or `FSPI` (ESP32-S2/S3/Cx) for the main SPI bus, or `HSPI`/`SPI2_HOST` for the secondary bus.
+</ParamField>
+
+<ParamField path="is_shared_interface" type="bool" default="true">
+  Set to `false` for exclusive bus access to improve throughput.
+</ParamField>
+
+<Note>
+  `Arduino_ESP32SPIDMA` is a DMA-enabled subclass of `Arduino_ESP32SPI`. It is constructed identically but uses DMA transfers for pixel data, which is beneficial for large displays. Include it when your sketch requires maximum throughput.
+</Note>
+
+---
+
+## Arduino_ESP32QSPI
+
+Quad SPI (QSPI / QIO) bus for ESP32 family chips. Uses four data lines (D0–D3) to quadruple throughput compared to standard SPI. Required for AMOLED displays such as the RM67162 and RM690B0.
+
+```cpp
+Arduino_ESP32QSPI bus(
+  /* cs=     */ 6,
+  /* sck=    */ 47,
+  /* d0=     */ 18,  // MOSI
+  /* d1=     */ 7,   // MISO
+  /* d2=     */ 48,  // WP
+  /* d3=     */ 17   // HOLD
+);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_ESP32QSPI(int8_t cs, int8_t sck, int8_t mosi, int8_t miso,
+                  int8_t quadwp, int8_t quadhd, bool is_shared_interface = false);
+```
+
+<ParamField path="cs" type="int8_t" required>
+  Chip select pin.
+</ParamField>
+
+<ParamField path="sck" type="int8_t" required>
+  Clock pin.
+</ParamField>
+
+<ParamField path="mosi" type="int8_t" required>
+  D0 (MOSI) data line.
+</ParamField>
+
+<ParamField path="miso" type="int8_t" required>
+  D1 (MISO) data line.
+</ParamField>
+
+<ParamField path="quadwp" type="int8_t" required>
+  D2 (WP) data line. Required for quad-width transfers.
+</ParamField>
+
+<ParamField path="quadhd" type="int8_t" required>
+  D3 (HOLD) data line. Required for quad-width transfers.
+</ParamField>
+
+<ParamField path="is_shared_interface" type="bool" default="false">
+  Defaults to `false` because QSPI displays typically have exclusive bus ownership.
+</ParamField>
+
+  </Tab>
+  <Tab title="ESP8266">
+
+## Arduino_ESP8266SPI
+
+Optimized SPI driver for the ESP8266, using direct register access for higher performance than the Arduino `SPI` class.
+
+```cpp
+Arduino_ESP8266SPI bus(
+  /* dc= */ 2,
+  /* cs= */ 15
+);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_ESP8266SPI(int8_t dc, int8_t cs = GFX_NOT_DEFINED);
+```
+
+<ParamField path="dc" type="int8_t" required>
+  Data/command pin.
+</ParamField>
+
+<ParamField path="cs" type="int8_t" default="GFX_NOT_DEFINED">
+  Chip select pin. The ESP8266 hardware CS (GPIO15) is managed automatically when left as `GFX_NOT_DEFINED`.
+</ParamField>
+
+<Warning>
+  This class is only compiled when `ESP8266` is defined. It will not appear on other platforms.
+</Warning>
+
+  </Tab>
+  <Tab title="RPi Pico">
+
+## Arduino_RPiPicoSPI
+
+Hardware SPI driver for Raspberry Pi Pico (RP2040) and Pico 2 (RP2350). Uses the native `spi_inst_t` hardware instances from the Pico SDK for full speed operation.
+
+```cpp
+Arduino_RPiPicoSPI bus(
+  /* dc=   */ 8,
+  /* cs=   */ 9,
+  /* sck=  */ 10,
+  /* mosi= */ 11,
+  /* miso= */ GFX_NOT_DEFINED,
+  /* spi=  */ spi1
+);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_RPiPicoSPI(int8_t dc = GFX_NOT_DEFINED, int8_t cs = GFX_NOT_DEFINED,
+                   int8_t sck = 18, int8_t mosi = 19, int8_t miso = 16,
+                   spi_inst_t *spi = spi0);
+```
+
+<ParamField path="dc" type="int8_t" default="GFX_NOT_DEFINED">
+  Data/command pin.
+</ParamField>
+
+<ParamField path="cs" type="int8_t" default="GFX_NOT_DEFINED">
+  Chip select pin.
+</ParamField>
+
+<ParamField path="sck" type="int8_t" default="18">
+  Clock pin. Default is pin 18 (SPI0 SCK on the standard Pico pinout).
+</ParamField>
+
+<ParamField path="mosi" type="int8_t" default="19">
+  MOSI pin. Default is pin 19 (SPI0 TX).
+</ParamField>
+
+<ParamField path="miso" type="int8_t" default="16">
+  MISO pin. Default is pin 16 (SPI0 RX).
+</ParamField>
+
+<ParamField path="spi" type="spi_inst_t *" default="spi0">
+  Pointer to the Pico SDK SPI hardware instance. Use `spi0` or `spi1`.
+</ParamField>
+
+  </Tab>
+  <Tab title="mbed / nRF">
+
+## Arduino_mbedSPI
+
+SPI driver for mbed-based platforms, primarily the Arduino Nano 33 BLE and nRF52840-based boards. Requires `ARDUINO_ARCH_NRF52840`.
+
+```cpp
+Arduino_mbedSPI bus(
+  /* dc=   */ 9,
+  /* cs=   */ 10,
+  /* sck=  */ 13,
+  /* mosi= */ 11,
+  /* miso= */ 12
+);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_mbedSPI(int8_t dc, int8_t cs = GFX_NOT_DEFINED, int8_t sck = GFX_NOT_DEFINED,
+                int8_t mosi = GFX_NOT_DEFINED, int8_t miso = GFX_NOT_DEFINED);
+```
+
+---
+
+## Arduino_NRFXSPI
+
+Alternative nRF SPI driver using the nrfx peripheral driver layer instead of the mbed SPI abstraction. Also requires `ARDUINO_ARCH_NRF52840`. Provides lower overhead than `Arduino_mbedSPI` on supported boards.
+
+```cpp
+Arduino_NRFXSPI bus(
+  /* dc=   */ 9,
+  /* cs=   */ 10,
+  /* sck=  */ 13,
+  /* mosi= */ 11,
+  /* miso= */ 12
+);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_NRFXSPI(int8_t dc, int8_t cs = GFX_NOT_DEFINED, int8_t sck = GFX_NOT_DEFINED,
+                int8_t mosi = GFX_NOT_DEFINED, int8_t miso = GFX_NOT_DEFINED);
+```
+
+  </Tab>
+</Tabs>
+
+## Common pattern: wiring SPI to a display
+
+Regardless of which SPI class you use, you pass the bus object by pointer to the display driver:
+
+```cpp
+#include <Arduino_GFX_Library.h>
+
+Arduino_ESP32SPI bus(/* dc= */ 2, /* cs= */ 15, /* sck= */ 14, /* mosi= */ 13);
+Arduino_ILI9341 display(&bus);
+
+void setup() {
+  display.begin();
+}
+```
+
+<Tip>
+  Always construct the bus object first, then pass its address (`&bus`) to the display constructor.
+</Tip>

@@ -1,0 +1,290 @@
+---
+title: 'Parallel interface data bus classes: 8-bit and 16-bit'
+description: 'Reference for 8080-style parallel data bus classes in Arduino GFX: ESP32, ESP32-S2, AVR, RPi Pico, STM32, RTL8720, and software parallel variants.'
+---
+
+Parallel bus classes transfer 8 or 16 data bits per write cycle using dedicated GPIO pins, unlike SPI which serializes data over a single wire. This results in significantly higher pixel throughput, making parallel buses suitable for large displays or animations. All parallel classes implement `Arduino_DataBus`.
+
+The 8080-style interface used here requires: a data/command pin (DC), an optional chip select (CS), a write strobe (WR), an optional read strobe (RD), and 8 or 16 data lines (D0–D7 or D0–D15).
+
+<Tabs>
+  <Tab title="ESP32">
+
+## Arduino_ESP32PAR8
+
+8-bit parallel interface for ESP32 family chips (ESP32, ESP32-S2, ESP32-S3, and others). Uses direct GPIO register access for fast writes. Requires 12 pins: DC, CS, WR, RD, and D0–D7.
+
+```cpp
+Arduino_ESP32PAR8 bus(
+  /* dc= */ 0,  /* cs= */ 20, /* wr= */ 47, /* rd= */ GFX_NOT_DEFINED,
+  /* d0= */ 9,  /* d1= */ 46, /* d2= */ 3,  /* d3= */ 8,
+  /* d4= */ 18, /* d5= */ 17, /* d6= */ 16, /* d7= */ 15
+);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_ESP32PAR8(
+    int8_t dc, int8_t cs, int8_t wr, int8_t rd,
+    int8_t d0, int8_t d1, int8_t d2, int8_t d3,
+    int8_t d4, int8_t d5, int8_t d6, int8_t d7);
+```
+
+<ParamField path="dc" type="int8_t" required>
+  Data/command select pin. LOW for commands, HIGH for data.
+</ParamField>
+
+<ParamField path="cs" type="int8_t" required>
+  Chip select pin. Pass `GFX_NOT_DEFINED` if tied LOW.
+</ParamField>
+
+<ParamField path="wr" type="int8_t" required>
+  Write strobe pin. Data is latched on the rising edge.
+</ParamField>
+
+<ParamField path="rd" type="int8_t" required>
+  Read strobe pin. Pass `GFX_NOT_DEFINED` for write-only operation.
+</ParamField>
+
+<ParamField path="d0–d7" type="int8_t" required>
+  Eight data pins. They do not need to be on consecutive GPIO numbers.
+</ParamField>
+
+<Note>
+  The 8-bit parallel bus uses a 1 KB lookup table in RAM (one `uint32_t` per possible byte value) to build GPIO bitmasks quickly. Ensure you have sufficient RAM before using this class.
+</Note>
+
+---
+
+## Arduino_ESP32PAR16
+
+16-bit parallel interface for ESP32 family chips. Transfers two bytes per write cycle, doubling throughput compared to `Arduino_ESP32PAR8`. Requires 20 pins: DC, CS, WR, RD, and D0–D15.
+
+```cpp
+Arduino_ESP32PAR16 bus(
+  /* dc= */ 0,   /* cs= */ 20,  /* wr= */ 47, /* rd= */ GFX_NOT_DEFINED,
+  /* d0= */ 9,   /* d1= */ 46,  /* d2= */ 3,  /* d3= */ 8,
+  /* d4= */ 18,  /* d5= */ 17,  /* d6= */ 16, /* d7= */ 15,
+  /* d8= */ 14,  /* d9= */ 13,  /* d10=*/ 12, /* d11=*/ 11,
+  /* d12=*/ 10,  /* d13=*/ 1,   /* d14=*/ 2,  /* d15=*/ 7
+);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_ESP32PAR16(
+    int8_t dc, int8_t cs, int8_t wr, int8_t rd,
+    int8_t d0,  int8_t d1,  int8_t d2,  int8_t d3,
+    int8_t d4,  int8_t d5,  int8_t d6,  int8_t d7,
+    int8_t d8,  int8_t d9,  int8_t d10, int8_t d11,
+    int8_t d12, int8_t d13, int8_t d14, int8_t d15);
+```
+
+The first four parameters (DC, CS, WR, RD) are the same as `Arduino_ESP32PAR8`. The additional `d8`–`d15` extend the bus to 16 bits.
+
+<Warning>
+  The 16-bit parallel bus uses a 4 KB lookup table in RAM. This is a significant portion of available RAM on some ESP32 variants.
+</Warning>
+
+---
+
+## Arduino_ESP32S2PAR8 / Arduino_ESP32S2PAR16
+
+ESP32-S2–specific parallel drivers (`Arduino_ESP32S2PAR8` and `Arduino_ESP32S2PAR16`). These share the same constructor signatures as the generic ESP32 variants above but use ESP32-S2 GPIO matrix routing, which may differ in maximum speed characteristics.
+
+```cpp
+// 8-bit — same signature as Arduino_ESP32PAR8
+Arduino_ESP32S2PAR8(int8_t dc, int8_t cs, int8_t wr, int8_t rd,
+                    int8_t d0, int8_t d1, int8_t d2, int8_t d3,
+                    int8_t d4, int8_t d5, int8_t d6, int8_t d7);
+
+// 16-bit — same signature as Arduino_ESP32PAR16
+Arduino_ESP32S2PAR16(int8_t dc, int8_t cs, int8_t wr, int8_t rd,
+                     int8_t d0, ..., int8_t d15);
+```
+
+  </Tab>
+  <Tab title="AVR">
+
+## Arduino_AVRPAR8
+
+8-bit parallel interface for AVR microcontrollers (ATmega328P, ATmega2560, etc.). Unlike the ESP32 variants, data pins are not configurable individually — the entire data port is assigned via the `port` parameter, which maps to an AVR I/O port (e.g., PORTB, PORTC, PORTD).
+
+```cpp
+Arduino_AVRPAR8 bus(
+  /* dc=   */ A2,
+  /* cs=   */ A3,
+  /* wr=   */ A1,
+  /* rd=   */ A0,
+  /* port= */ 2     // 2 = PORTD on most AVR boards
+);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_AVRPAR8(int8_t dc, int8_t cs, int8_t wr, int8_t rd, uint8_t port);
+```
+
+<ParamField path="dc" type="int8_t" required>
+  Data/command pin.
+</ParamField>
+
+<ParamField path="cs" type="int8_t" required>
+  Chip select pin.
+</ParamField>
+
+<ParamField path="wr" type="int8_t" required>
+  Write strobe pin.
+</ParamField>
+
+<ParamField path="rd" type="int8_t" required>
+  Read strobe pin.
+</ParamField>
+
+<ParamField path="port" type="uint8_t" required>
+  AVR port index for the 8 data lines. All 8 bits of the selected port are used. Connect D0–D7 to the corresponding port pins.
+</ParamField>
+
+<Note>
+  Only compiled when `__AVR__` is defined. Connect all 8 data pins to the same AVR I/O port in order (pin 0–7 of the port = D0–D7 of the display).
+</Note>
+
+  </Tab>
+  <Tab title="RPi Pico">
+
+## Arduino_RPiPicoPAR8
+
+8-bit parallel interface for Raspberry Pi Pico (RP2040) and Pico 2 (RP2350). The data pins D0–D7 must be on GPIO pins 0–7 (the first 8 GPIOs) because the driver reads the entire GPIO bank at once for efficiency.
+
+```cpp
+Arduino_RPiPicoPAR8 bus(
+  /* dc= */ 8,
+  /* cs= */ 9,
+  /* wr= */ 10,
+  /* rd= */ GFX_NOT_DEFINED
+);
+// D0–D7 are hardwired to GPIO 0–7
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_RPiPicoPAR8(int8_t dc, int8_t cs, int8_t wr, int8_t rd);
+```
+
+<ParamField path="dc" type="int8_t" required>
+  Data/command pin.
+</ParamField>
+
+<ParamField path="cs" type="int8_t" required>
+  Chip select pin.
+</ParamField>
+
+<ParamField path="wr" type="int8_t" required>
+  Write strobe pin.
+</ParamField>
+
+<ParamField path="rd" type="int8_t" required>
+  Read strobe pin.
+</ParamField>
+
+<Warning>
+  Data lines D0–D7 must be connected to GPIO pins 0–7 respectively. These are not configurable.
+</Warning>
+
+---
+
+## Arduino_RPiPicoPAR16
+
+16-bit parallel interface for Raspberry Pi Pico / Pico 2. Like the 8-bit variant, data pins D0–D15 must be GPIO 0–15.
+
+```cpp
+Arduino_RPiPicoPAR16 bus(
+  /* dc= */ 16,
+  /* cs= */ 17,
+  /* wr= */ 18,
+  /* rd= */ GFX_NOT_DEFINED
+);
+// D0–D15 are hardwired to GPIO 0–15
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_RPiPicoPAR16(int8_t dc, int8_t cs, int8_t wr, int8_t rd);
+```
+
+  </Tab>
+  <Tab title="Software / Other">
+
+## Arduino_SWPAR8
+
+Software (bit-bang) 8-bit parallel bus. Works on any GPIO pins but is significantly slower than hardware-assisted variants. Useful for non-standard wiring or platforms without a dedicated parallel driver.
+
+```cpp
+Arduino_SWPAR8 bus(
+  /* dc= */ 8,   /* cs= */ 9,   /* wr= */ 10, /* rd= */ GFX_NOT_DEFINED,
+  /* d0= */ 0,   /* d1= */ 1,   /* d2= */ 2,  /* d3= */ 3,
+  /* d4= */ 4,   /* d5= */ 5,   /* d6= */ 6,  /* d7= */ 7
+);
+```
+
+**Constructor signature:**
+
+```cpp
+Arduino_SWPAR8(int8_t dc, int8_t cs, int8_t wr, int8_t rd,
+               int8_t d0, int8_t d1, int8_t d2, int8_t d3,
+               int8_t d4, int8_t d5, int8_t d6, int8_t d7);
+```
+
+---
+
+## Arduino_SWPAR16
+
+Software 16-bit parallel bus. Accepts DC, CS, WR, RD, and 16 individually configurable data pins.
+
+```cpp
+Arduino_SWPAR16(int8_t dc, int8_t cs, int8_t wr, int8_t rd,
+                int8_t d0,  int8_t d1,  int8_t d2,  int8_t d3,
+                int8_t d4,  int8_t d5,  int8_t d6,  int8_t d7,
+                int8_t d8,  int8_t d9,  int8_t d10, int8_t d11,
+                int8_t d12, int8_t d13, int8_t d14, int8_t d15);
+```
+
+---
+
+## Arduino_STM32PAR8
+
+8-bit parallel bus for STM32 microcontrollers. Data pins must be on the same STM32 GPIO port for atomic 8-bit writes. Constructor accepts DC, CS, WR, RD, and the data port.
+
+---
+
+## Arduino_RTLPAR8
+
+8-bit parallel bus for Realtek RTL8720 (Ameba) boards. Constructor accepts DC, CS, WR, RD, and D0–D7 as individual pin numbers.
+
+  </Tab>
+</Tabs>
+
+## Pin count summary
+
+| Class | DC | CS | WR | RD | Data pins | Total |
+|---|---|---|---|---|---|---|
+| `Arduino_ESP32PAR8` | 1 | 1 | 1 | 1 | 8 | 12 |
+| `Arduino_ESP32PAR16` | 1 | 1 | 1 | 1 | 16 | 20 |
+| `Arduino_ESP32S2PAR8` | 1 | 1 | 1 | 1 | 8 | 12 |
+| `Arduino_ESP32S2PAR16` | 1 | 1 | 1 | 1 | 16 | 20 |
+| `Arduino_AVRPAR8` | 1 | 1 | 1 | 1 | 8 (full port) | 12 |
+| `Arduino_RPiPicoPAR8` | 1 | 1 | 1 | 1 | 8 (fixed GPIO 0–7) | 12 |
+| `Arduino_RPiPicoPAR16` | 1 | 1 | 1 | 1 | 16 (fixed GPIO 0–15) | 20 |
+| `Arduino_SWPAR8` | 1 | 1 | 1 | 1 | 8 | 12 |
+| `Arduino_SWPAR16` | 1 | 1 | 1 | 1 | 16 | 20 |
+| `Arduino_STM32PAR8` | 1 | 1 | 1 | 1 | 8 (full port) | 12 |
+| `Arduino_RTLPAR8` | 1 | 1 | 1 | 1 | 8 | 12 |
+
+<Tip>
+  RD (read strobe) is optional for most display setups. Pass `GFX_NOT_DEFINED` when you only need to write to the display.
+</Tip>

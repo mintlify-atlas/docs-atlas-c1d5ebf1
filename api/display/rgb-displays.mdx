@@ -1,0 +1,227 @@
+---
+title: 'RGB panel display drivers: Arduino_RGB_Display reference'
+description: 'Reference for RGB panel display drivers in Arduino GFX: Arduino_RGB_Display with GC9503V, ST7701, HX8394, ILI6122, and Raspberry Pi DPI panel controllers.'
+---
+
+RGB panel display drivers use `Arduino_RGB_Display` as the main display class. Unlike SPI or parallel drivers which have their own display subclass per controller, RGB panel displays share a single `Arduino_RGB_Display` class. The panel-specific initialization is handled by passing a byte array of commands through an optional SPI or I2C bus at startup.
+
+All RGB panel displays require an `Arduino_ESP32RGBPanel` bus instance and a full framebuffer in PSRAM. See the [RGB panel data bus reference](/api/databus/rgb-panel) for bus constructor details.
+
+<Warning>
+  All RGB panel displays documented here require an ESP32-S3 or ESP32-P4 with octal PSRAM. They do not work on ESP32, ESP32-S2, or ESP32-C3.
+</Warning>
+
+---
+
+## Arduino_RGB_Display
+
+The universal display driver for all RGB panel controllers. The physical controller is identified by passing the corresponding `init_operations` byte array.
+
+```cpp
+#include <Arduino_GFX_Library.h>
+
+// 1. Construct the RGB panel bus
+Arduino_ESP32RGBPanel *rgbpanel = new Arduino_ESP32RGBPanel(
+  /* de, vsync, hsync, pclk */ 40, 41, 39, 42,
+  /* r0-r4  */ 45, 48, 47, 21, 14,
+  /* g0-g5  */ 5, 6, 7, 15, 16, 4,
+  /* b0-b4  */ 8, 3, 46, 9, 1,
+  /* hsync_polarity=0, hfp=8, hpw=4, hbp=8 */
+  0, 8, 4, 8,
+  /* vsync_polarity=0, vfp=8, vpw=4, vbp=8 */
+  0, 8, 4, 8,
+  /* pclk_active_neg= */ 1
+);
+
+// 2. Construct the display, referencing the init sequence for your controller
+Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
+  /* w= */ 480, /* h= */ 480,
+  rgbpanel,
+  /* r= */ 0,
+  /* auto_flush= */ true
+);
+
+void setup() {
+  gfx->begin();
+  gfx->fillScreen(BLACK);
+}
+```
+
+For controllers that need SPI initialization commands (GC9503V, ST7701, HX8394, etc.), pass the bus and init sequence:
+
+```cpp
+// SPI bus for init commands only
+Arduino_DataBus *init_bus = new Arduino_HWSPI(/* dc= */ GFX_NOT_DEFINED, /* cs= */ 39);
+
+Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
+  480, 480, rgbpanel, 0, true,
+  init_bus,
+  /* rst= */ GFX_NOT_DEFINED,
+  gc9503v_type1_init_operations,
+  sizeof(gc9503v_type1_init_operations)
+);
+```
+
+---
+
+## Supported panel controllers
+
+The init operation arrays below are defined in `Arduino_RGB_Display.h` and are ready to use. Select the one that matches your panel.
+
+<AccordionGroup>
+
+<Accordion title="GC9503V">
+
+A common RGB panel controller for 480×480 square displays. Two init sequences are provided.
+
+```cpp
+// Type 1 — standard GC9503V
+Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
+  480, 480, rgbpanel, 0, true,
+  spi_bus, GFX_NOT_DEFINED,
+  gc9503v_type1_init_operations,
+  sizeof(gc9503v_type1_init_operations)
+);
+
+// Type 2 — alternate GC9503V configuration
+Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
+  480, 480, rgbpanel, 0, true,
+  spi_bus, GFX_NOT_DEFINED,
+  gc9503v_type2_init_operations,
+  sizeof(gc9503v_type2_init_operations)
+);
+```
+
+GC9503V panels require SPI initialization commands. The SPI bus is used only during `begin()` and is not needed after that.
+
+</Accordion>
+
+<Accordion title="ST7701">
+
+The ST7701 is used in many 480×480, 480×854, and custom-resolution RGB panels. Nine init sequences (`st7701_type1` through `st7701_type9`) cover a wide range of panel variants, including the popular 86 Box (GUITION ESP32-4848S040) display.
+
+```cpp
+// ST7701 type 1 — common 480×480 panel
+Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
+  480, 480, rgbpanel, 0, true,
+  spi_bus, rst_pin,
+  st7701_type1_init_operations,
+  sizeof(st7701_type1_init_operations)
+);
+```
+
+Available sequences: `st7701_type1` through `st7701_type9`. Also available:
+- `TL021WVC02_init_operations` — 480×480 round TL021WVC02 display
+- `tl034wvs05_b1477a_init_operations` — 480×480 TL034WVS05-B1477A
+- `tl032fwv01_init_operations` — 320×820 bar display
+- `hd40015c40_init_operations` — HD40015C40-Y 480×480
+
+<Tip>
+  If you are unsure which init sequence your panel uses, start with `st7701_type1_init_operations`. If colors are inverted or the image is misaligned, try the other types.
+</Tip>
+
+</Accordion>
+
+<Accordion title="HX8394">
+
+RGB panels with an HX8394 controller, typically found on 720×1280 panels.
+
+```cpp
+Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
+  720, 1280, rgbpanel, 0, true,
+  spi_bus, rst_pin,
+  hx8394_type1_init_operations,
+  sizeof(hx8394_type1_init_operations)
+);
+```
+
+Multiple init sequences may be available depending on the panel variant.
+
+</Accordion>
+
+<Accordion title="ILI6122 / ILI6485">
+
+RGB panel controllers for larger resolutions (800×480 and up).
+
+```cpp
+// ILI6485
+Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
+  800, 480, rgbpanel, 0, true
+  // ILI6485 often needs no SPI init commands
+);
+```
+
+Some ILI6485 panels use a fixed hardware init sequence and require no software initialization commands. Pass `NULL` for `init_operations` in that case.
+
+</Accordion>
+
+<Accordion title="Raspberry Pi DPI Display (RPi_DPI_RGBPanel)">
+
+The Raspberry Pi DPI (Display Parallel Interface) display connector outputs an RGB signal compatible with many RGB panel displays. While Arduino GFX does not have a specific `RPi_DPI_RGBPanel` class, you can use `Arduino_RGB_Display` with `Arduino_ESP32RGBPanel` to drive DPI-compatible panels from an ESP32-S3.
+
+Configure the timing parameters to match your specific DPI panel's datasheet values:
+
+```cpp
+Arduino_ESP32RGBPanel *rgbpanel = new Arduino_ESP32RGBPanel(
+  /* de, vsync, hsync, pclk */ DE_PIN, VS_PIN, HS_PIN, CLK_PIN,
+  /* r0-r4, g0-g5, b0-b4 */ /* ... panel-specific GPIOs ... */
+  /* timing — from panel datasheet */
+  HSYNC_POL, HFP, HPW, HBP,
+  VSYNC_POL, VFP, VPW, VBP,
+  PCLK_ACTIVE_NEG
+);
+
+Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
+  PANEL_WIDTH, PANEL_HEIGHT, rgbpanel
+);
+```
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Panel wiring pattern
+
+RGB panel displays require 21+ GPIO pins on the ESP32-S3:
+
+| Signal | Pins | Notes |
+|---|---|---|
+| DE | 1 | Data Enable (active display period) |
+| VSYNC | 1 | Vertical sync |
+| HSYNC | 1 | Horizontal sync |
+| PCLK | 1 | Pixel clock |
+| R0–R4 | 5 | Red channel (5 bits) |
+| G0–G5 | 6 | Green channel (6 bits) |
+| B0–B4 | 5 | Blue channel (5 bits) |
+| **Total** | **20** | |
+| SPI CS | 1 | For SPI init commands (optional) |
+| RST | 1 | Panel reset (optional) |
+
+---
+
+## Framebuffer and memory
+
+`Arduino_RGB_Display` allocates the framebuffer automatically in PSRAM when `begin()` is called via `Arduino_ESP32RGBPanel::getFrameBuffer(w, h)`. At 16-bit (RGB565) color:
+
+| Resolution | Framebuffer size |
+|---|---|
+| 480×480 | ~450 KB |
+| 800×480 | ~750 KB |
+| 720×1280 | ~1.8 MB |
+
+Ensure your ESP32-S3 module has sufficient PSRAM (typically 8 MB octal PSRAM is recommended).
+
+---
+
+## Flushing the framebuffer
+
+By default `auto_flush = true` causes the display to be refreshed continuously by the DMA engine. Drawing operations write directly into PSRAM and appear on-screen within one frame period.
+
+When `auto_flush = false`, call `gfx->flush()` explicitly:
+
+```cpp
+gfx->fillRect(0, 0, 100, 100, RED);
+gfx->flush();  // push PSRAM framebuffer to display
+```
